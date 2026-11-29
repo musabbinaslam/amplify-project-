@@ -123,13 +123,13 @@ router.get('/campaigns', async (req, res) => {
     const campaigns = Object.entries(CAMPAIGN_CONFIG)
       .filter(([, cfg]) => !cfg.locked || !cfg.agencyId)
       .map(([id, cfg]) => ({
-      id,
-      label: cfg.label,
-      price: cfg.price,
-      buffer: cfg.buffer,
-      paused: Boolean(pausedMap[id]?.paused),
-      pauseReason: pausedMap[id]?.reason || '',
-    }));
+        id,
+        label: cfg.label,
+        price: cfg.price,
+        buffer: cfg.buffer,
+        paused: Boolean(pausedMap[id]?.paused),
+        pauseReason: pausedMap[id]?.reason || '',
+      }));
     res.json({ campaigns });
   } catch (err) {
     console.error('[Public API] campaigns error:', err.message);
@@ -260,59 +260,59 @@ router.get('/ping/:campaignId/:token/:phone', handlePing);
  *           { status: 0 } = reject (no agent, Ringba should failover)
  */
 async function handleConfirm(req, res) {
-   try {
-      const { campaignId, phone: pathPhone } = req.params;
-      const { state: queryState, phone: queryPhone, agencyId } = req.query;
+  try {
+    const { campaignId, phone: pathPhone } = req.params;
+    const { state: queryState, phone: queryPhone, agencyId } = req.query;
 
-      const phone = pathPhone || queryPhone || null;
-      let state = queryState || null;
+    const phone = pathPhone || queryPhone || null;
+    let state = queryState || null;
 
-      // Derive state from phone area code if not provided
-      if (phone && !state) {
-         state = phoneUtils.getStateFromPhone(phone);
-         if (state) {
-            console.log(`[Confirm API] 📱 Derived state '${state}' from phone: ${phone}`);
-         }
+    // Derive state from phone area code if not provided
+    if (phone && !state) {
+      state = phoneUtils.getStateFromPhone(phone);
+      if (state) {
+        console.log(`[Confirm API] 📱 Derived state '${state}' from phone: ${phone}`);
       }
+    }
 
-      // Reject immediately if campaign is paused
-      if (await isCampaignPaused(campaignId)) {
-         console.log(`[Confirm API] 🚫 Confirm for '${campaignId}' blocked — campaign is paused`);
-         callTrace.trace({
-           type: 'confirm', phone, campaignId, agencyId, state, available: false, reason: 'paused',
-         });
-         return res.json({ status: 0, campaign: campaignId, paused: true });
-      }
-
-      // Attempt atomic reservation
-      const agent = await agentManager.reserveAgentForCall(campaignId, phone, state, { agencyId });
-
-      const accepted = Boolean(agent);
-      console.log(
-         `[Confirm API] ${accepted ? '✅ ACCEPT' : '❌ REJECT'} campaign='${campaignId}' agency=${agencyId || 'platform'} phone=${phone || 'N/A'} state=${state || 'ANY'}${accepted ? ` → agent=${agent.id}` : ''}`
-      );
+    // Reject immediately if campaign is paused
+    if (await isCampaignPaused(campaignId)) {
+      console.log(`[Confirm API] 🚫 Confirm for '${campaignId}' blocked — campaign is paused`);
       callTrace.trace({
-        type: 'confirm',
-        phone,
-        campaignId,
-        agencyId: agencyId || 'platform',
-        state,
-        available: accepted,
-        agentId: agent?.id,
-        detail: accepted ? 'accept' : 'reject',
+        type: 'confirm', phone, campaignId, agencyId, state, available: false, reason: 'paused',
       });
+      return res.json({ status: 0, campaign: campaignId, paused: true });
+    }
 
-      return res.json({
-         status: accepted ? 1 : 0,
-         campaign: campaignId,
-         state: state || 'any',
-         ...(phone && { derived_state: state }),
-      });
-   } catch (err) {
-      console.error('[Confirm API] ❌ Error:', err.message);
-      // Fail closed — return 0 so Ringba fails over rather than blindly dialing
-      return res.status(500).json({ status: 0, error: 'Internal Server Error' });
-   }
+    // Attempt atomic reservation
+    const agent = await agentManager.reserveAgentForCall(campaignId, phone, state, { agencyId });
+
+    const accepted = Boolean(agent);
+    console.log(
+      `[Confirm API] ${accepted ? '✅ ACCEPT' : '❌ REJECT'} campaign='${campaignId}' agency=${agencyId || 'platform'} phone=${phone || 'N/A'} state=${state || 'ANY'}${accepted ? ` → agent=${agent.id}` : ''}`
+    );
+    callTrace.trace({
+      type: 'confirm',
+      phone,
+      campaignId,
+      agencyId: agencyId || 'platform',
+      state,
+      available: accepted,
+      agentId: agent?.id,
+      detail: accepted ? 'accept' : 'reject',
+    });
+
+    return res.json({
+      status: accepted ? 1 : 0,
+      campaign: campaignId,
+      state: state || 'any',
+      ...(phone && { derived_state: state }),
+    });
+  } catch (err) {
+    console.error('[Confirm API] ❌ Error:', err.message);
+    // Fail closed — return 0 so Ringba fails over rather than blindly dialing
+    return res.status(500).json({ status: 0, error: 'Internal Server Error' });
+  }
 }
 
 // Confirm route registrations — mirror the ping URL patterns exactly
@@ -320,8 +320,16 @@ router.get('/confirm/:campaignId', handleConfirm);
 router.get('/confirm/:campaignId/:phone', handleConfirm);
 router.get('/confirm/:campaignId/:token/:phone', handleConfirm);
 
-const { agencyInviteResolveLimiter } = require('../middleware/security');
+const { agencyInviteResolveLimiter, passwordResetLimiter } = require('../middleware/security');
 const agencyController = require('../controllers/agencyController');
+const authEmailController = require('../controllers/authEmailController');
+
+/** Public password reset email — branded Titan SMTP link to /reset-password. */
+router.post(
+  '/auth/forgot-password',
+  passwordResetLimiter,
+  authEmailController.postForgotPassword,
+);
 
 /** Public agency invite resolve — only returns active agencies. */
 router.get(

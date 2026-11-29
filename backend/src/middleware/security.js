@@ -140,6 +140,18 @@ const agencyReapplyLimiter = rateLimit({
     message: { error: 'Too many re-apply attempts. Please try again later.' },
 });
 
+const LIMIT_PASSWORD_RESET_WINDOW_MS = envInt('RATE_LIMIT_PASSWORD_RESET_WINDOW_MS', 15 * 60 * 1000);
+const LIMIT_PASSWORD_RESET_MAX = envInt('RATE_LIMIT_PASSWORD_RESET_MAX', 8);
+
+const passwordResetLimiter = rateLimit({
+    windowMs: LIMIT_PASSWORD_RESET_WINDOW_MS,
+    max: LIMIT_PASSWORD_RESET_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => getRequestKey(req, 'password-reset'),
+    message: { error: 'Too many password reset requests. Please wait a few minutes and try again.' },
+});
+
 const validateTwilioWebhook = (req, res, next) => {
     // Bypass validation in local dev unless explicitly enabled (so ngrok testing works seamlessly)
     if (process.env.NODE_ENV !== 'production' && process.env.TWILIO_VALIDATE_WEBHOOKS !== 'true') {
@@ -191,5 +203,6 @@ module.exports = {
     agencyInviteClaimLimiter,
     agencyRegisterLimiter,
     agencyReapplyLimiter,
+    passwordResetLimiter,
     validateTwilioWebhook
 };

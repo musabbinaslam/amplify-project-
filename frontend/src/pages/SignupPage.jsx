@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, Navigate, Link, useSearchParams, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import useAuthStore from '../store/authStore';
 import AuthShell from '../components/auth/AuthShell';
@@ -114,10 +115,13 @@ const VERTICALS = [
 ];
 
 const FIREBASE_ERROR_MAP = {
-  'auth/email-already-in-use': 'An account with this email already exists',
+  'auth/email-already-in-use': 'An account with this email already exists. Try signing in instead.',
   'auth/weak-password': 'Password must be at least 6 characters',
   'auth/invalid-email': 'Invalid email address',
   'auth/operation-not-allowed': 'Email/password sign-up is not enabled',
+  'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
+  'auth/network-request-failed': 'Network error — check your connection and try again.',
+  'auth/popup-blocked': 'Sign-up popup was blocked by your browser. Allow popups and try again.',
 };
 
 const getFirebaseErrorMessage = (error) => {
@@ -130,10 +134,12 @@ const SignupPage = () => {
   const location = useLocation();
   const reduceMotion = useReducedMotion();
   const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
   const signup = useAuthStore((s) => s.signup);
   const googleLogin = useAuthStore((s) => s.googleLogin);
   const saveGoogleOnboarding = useAuthStore((s) => s.saveGoogleOnboarding);
   const refreshUserRole = useAuthStore((s) => s.refreshUserRole);
+  const logout = useAuthStore((s) => s.logout);
 
   const [searchParams] = useSearchParams();
   const [refCode] = useState(() => searchParams.get('ref')?.trim().toUpperCase() || '');
@@ -167,6 +173,8 @@ const SignupPage = () => {
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTosModal, setShowTosModal] = useState(false);
   const [invitePreview, setInvitePreview] = useState(null);
@@ -175,6 +183,19 @@ const SignupPage = () => {
   useEffect(() => {
     initMetaPixelOnSignupPage();
   }, []);
+
+  // Resume onboarding automatically if user authenticated earlier (e.g. Google Step 1)
+  // and returned before completing their profile.
+  useEffect(() => {
+    if (token && user?.onboardingCompleted === false && step === 'credentials' && !submitting) {
+      setForm((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.name || '',
+        email: prev.email || user.email || '',
+      }));
+      setStep('onboarding');
+    }
+  }, [token, user?.onboardingCompleted, user?.name, user?.email, step, submitting]);
 
   useEffect(() => {
     if (agencyParam) {
@@ -231,7 +252,13 @@ const SignupPage = () => {
         },
       };
 
-  if (token && step === 'credentials' && !googleFlowActive.current && !submitting) {
+  if (
+    token
+    && user?.onboardingCompleted !== false
+    && step === 'credentials'
+    && !googleFlowActive.current
+    && !submitting
+  ) {
     return <Navigate to="/app" replace />;
   }
 
@@ -288,8 +315,10 @@ const SignupPage = () => {
 
   const handleEmailSubmit = async (e) => {
     e.preventDefault();
-    if (!form.fullName.trim()) return toast.error('Full name is required');
-    if (!form.email.trim() || !/\S+@\S+\.\S+/.test(form.email))
+    const trimmedName = form.fullName.trim();
+    const trimmedEmail = form.email.trim();
+    if (!trimmedName) return toast.error('Full name is required');
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
       return toast.error('Enter a valid email address');
     if (!validateOnboarding()) return;
     if (form.password.length < 6) return toast.error('Password must be at least 6 characters');
@@ -304,15 +333,17 @@ const SignupPage = () => {
     try {
       await signup({
         ...form,
+        fullName: trimmedName,
+        email: trimmedEmail,
         phone: buildInternationalPhone(form.phoneCountry, form.phone),
         tosAccepted: true,
         tosVersion: TOS_VERSION,
         tosAcceptedAt: new Date().toISOString(),
       });
       await trackSignupComplete({
-        email: form.email,
+        email: trimmedEmail,
         phone: buildInternationalPhone(form.phoneCountry, form.phone),
-        fullName: form.fullName,
+        fullName: trimmedName,
       });
       try {
         await finishPostAuth();
@@ -343,8 +374,13 @@ const SignupPage = () => {
     setSubmitting(true);
     googleFlowActive.current = true;
     try {
-      const { needsOnboarding } = await googleLogin();
+      const { needsOnboarding, user: gUser } = await googleLogin();
       if (needsOnboarding) {
+        setForm((prev) => ({
+          ...prev,
+          fullName: prev.fullName || gUser?.displayName || '',
+          email: prev.email || gUser?.email || '',
+        }));
         setStep('onboarding');
       } else {
         toast.success('Welcome back!');
@@ -364,6 +400,11 @@ const SignupPage = () => {
 
   const handleOnboardingSubmit = async (e) => {
     e.preventDefault();
+    const trimmedName = String(form.fullName || user?.name || '').trim();
+    if (!trimmedName) {
+      toast.error('Full name is required');
+      return;
+    }
     if (!validateOnboarding()) return;
     if (!termsAccepted) {
       toast.error('You must accept the Terms of Service to continue');
@@ -375,6 +416,7 @@ const SignupPage = () => {
     try {
       await saveGoogleOnboarding({
         ...form,
+        fullName: trimmedName,
         phone: buildInternationalPhone(form.phoneCountry, form.phone),
         tosAccepted: true,
         tosVersion: TOS_VERSION,
@@ -384,7 +426,7 @@ const SignupPage = () => {
       await trackSignupComplete({
         email: authUser?.email || '',
         phone: buildInternationalPhone(form.phoneCountry, form.phone),
-        fullName: form.fullName || authUser?.name || '',
+        fullName: trimmedName || authUser?.name || '',
       });
       try {
         await finishPostAuth();
@@ -704,12 +746,44 @@ const SignupPage = () => {
             'A few details so we can route the right calls to you.',
           )}
         >
+          {!trackLocked ? (
+            <div className={classes.trackSwitchWrap}>
+              <SlidingTabs
+                tabs={TRACKS}
+                activeKey={track}
+                onChange={setTrack}
+                className={classes.trackSwitch}
+                ariaLabel="Signup type"
+              />
+            </div>
+          ) : (
+            <div className={classes.lockedTrackChip}>
+              {track === 'join' ? 'Joining via invite link' : 'Agency admin signup'}
+            </div>
+          )}
+
           <motion.div initial="hidden" animate="visible" variants={formStagger}>
             <motion.form
               className={`${classes.form} ${classes.formGrid}`}
               onSubmit={handleOnboardingSubmit}
               variants={fieldMotion}
             >
+              <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
+                <label className={classes.label} htmlFor="onboarding-full-name">
+                  Full Name
+                  <span className={classes.required}>*</span>
+                </label>
+                <input
+                  id="onboarding-full-name"
+                  className={classes.input}
+                  type="text"
+                  autoComplete="name"
+                  placeholder="John Doe"
+                  value={form.fullName}
+                  onChange={(e) => update('fullName', e.target.value)}
+                />
+              </div>
+
               {renderOnboardingFields()}
 
               {/* Inline ToS Box */}
@@ -740,8 +814,34 @@ const SignupPage = () => {
                 {submitting ? 'Saving...' : 'Complete Setup'}
               </button>
             </motion.form>
+
+            {user?.email ? (
+              <p className={classes.switchAccountRow}>
+                Signed in as <strong>{user.email}</strong> &middot;{' '}
+                <button
+                  type="button"
+                  className={classes.switchAccountBtn}
+                  onClick={async () => {
+                    googleFlowActive.current = false;
+                    await logout();
+                    setStep('credentials');
+                  }}
+                >
+                  Use a different account
+                </button>
+              </p>
+            ) : null}
           </motion.div>
         </AuthShell>
+        {showTosModal ? (
+          <TosModal
+            onAccept={() => {
+              setTermsAccepted(true);
+              setShowTosModal(false);
+            }}
+            onDecline={() => setShowTosModal(false)}
+          />
+        ) : null}
       </>
     );
   }
@@ -757,6 +857,13 @@ const SignupPage = () => {
       >
         <motion.div initial="hidden" animate="visible" variants={formStagger}>
           <PersonaVerificationBlocker onComplete={() => navigate('/app')} />
+          <button
+            type="button"
+            className={classes.skipVerifyBtn}
+            onClick={() => navigate('/app')}
+          >
+            Skip for now &mdash; verify later before taking calls
+          </button>
         </motion.div>
       </AuthShell>
     );
@@ -888,28 +995,48 @@ const SignupPage = () => {
 
           <div className={classes.fieldGroup}>
             <label className={classes.label} htmlFor="signup-password">Password</label>
-            <input
-              id="signup-password"
-              className={classes.input}
-              type="password"
-              autoComplete="new-password"
-              placeholder="••••••••"
-              value={form.password}
-              onChange={(e) => update('password', e.target.value)}
-            />
+            <div className={classes.passwordWrap}>
+              <input
+                id="signup-password"
+                className={`${classes.input} ${classes.passwordInput}`}
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="••••••••"
+                value={form.password}
+                onChange={(e) => update('password', e.target.value)}
+              />
+              <button
+                type="button"
+                className={classes.eyeBtn}
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
           </div>
 
           <div className={classes.fieldGroup}>
             <label className={classes.label} htmlFor="signup-password-confirm">Confirm Password</label>
-            <input
-              id="signup-password-confirm"
-              className={classes.input}
-              type="password"
-              autoComplete="new-password"
-              placeholder="••••••••"
-              value={form.confirmPassword}
-              onChange={(e) => update('confirmPassword', e.target.value)}
-            />
+            <div className={classes.passwordWrap}>
+              <input
+                id="signup-password-confirm"
+                className={`${classes.input} ${classes.passwordInput}`}
+                type={showConfirmPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="••••••••"
+                value={form.confirmPassword}
+                onChange={(e) => update('confirmPassword', e.target.value)}
+              />
+              <button
+                type="button"
+                className={classes.eyeBtn}
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={showConfirmPassword ? 'Hide password confirmation' : 'Show password confirmation'}
+              >
+                {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
           </div>
 
           {/* Inline ToS Box */}

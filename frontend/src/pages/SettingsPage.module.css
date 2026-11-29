@@ -1098,6 +1098,40 @@
   gap: 12px;
 }
 
+.passwordForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  width: 100%;
+}
+
+.primaryActionBtn {
+  padding: 10px 20px;
+  background: var(--brand-solid);
+  color: var(--brand-on);
+  border: none;
+  border-radius: var(--radius-full);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.primaryActionBtn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.primaryActionBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .deleteActions {
   display: flex;
   gap: 12px;
