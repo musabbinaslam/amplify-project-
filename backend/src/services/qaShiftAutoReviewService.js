@@ -55,7 +55,7 @@ async function getLiveAgentCount() {
 }
 
 async function runShiftBatch() {
-  const { isAiFlagsGeminiEnabled } = require('../queues/qaQueue');
+  const { isAiFlagsGeminiEnabled } = require('./aiFlagsSettings');
   if (!isAiFlagsGeminiEnabled()) {
     console.warn('[QA AutoShift] Skipped — AI_FLAGS_GEMINI_ENABLED is off');
     return { started: false, reason: 'disabled' };
@@ -211,7 +211,7 @@ async function tickQaShiftAutoReview() {
 }
 
 function startQaShiftAutoReviewScheduler() {
-  const { isAiFlagsGeminiEnabled } = require('../queues/qaQueue');
+  const { isAiFlagsGeminiEnabled } = require('./aiFlagsSettings');
   if (!isAiFlagsGeminiEnabled()) {
     console.log('[QA AutoShift] Disabled (AI_FLAGS_GEMINI_ENABLED is off)');
     return null;

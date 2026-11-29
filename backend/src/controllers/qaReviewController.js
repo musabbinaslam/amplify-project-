@@ -2,7 +2,8 @@ const callLogService = require('../services/callLogService');
 const qaComplianceRuleService = require('../services/qaComplianceRuleService');
 const { flagAgentAccount } = require('../services/agentFlagService');
 const { getUserDoc } = require('../services/userDataService');
-const { runQaAudioReviewJob, isAiFlagsGeminiEnabled } = require('../queues/qaQueue');
+const { runQaAudioReviewJob } = require('../queues/qaQueue');
+const { isAiFlagsGeminiEnabled } = require('../services/aiFlagsSettings');
 const {
   setAiFlagsEnabled,
   getAiFlagsSnapshot,

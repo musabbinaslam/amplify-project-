@@ -1,8 +1,8 @@
 const {
     generateQaAudioReview,
     classifyGeminiError,
-    isAiFlagsGeminiEnabled,
 } = require('../services/qaInsightService');
+const { isAiFlagsGeminiEnabled } = require('../services/aiFlagsSettings');
 const callLogService = require('../services/callLogService');
 const qaComplianceRuleService = require('../services/qaComplianceRuleService');
 const { getAiFlagsEligibility } = require('../utils/aiFlagsEligibility');
@@ -138,5 +138,4 @@ function dispatchQaAudioReviewJob(jobData) {
 module.exports = {
     dispatchQaAudioReviewJob,
     runQaAudioReviewJob,
-    isAiFlagsGeminiEnabled,
 };
