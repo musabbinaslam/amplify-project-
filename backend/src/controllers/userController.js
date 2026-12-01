@@ -10,6 +10,7 @@ const {
   listActivity,
 } = require('../services/userDataService');
 const { sendMail, SMTP_USER } = require('../config/mailer');
+const { formatEmailForAlert } = require('../utils/agencySignupEmail');
 const {
   listUserNotifications,
   markNotificationRead,
@@ -958,6 +959,14 @@ async function patchMe(req, res) {
     await mergeUserDoc(req.user.uid, body);
 
     const data = await getUserDoc(req.user.uid);
+    if (body.onboarding !== undefined || data?.onboarding?.verticals) {
+      try {
+        const { syncMedicareUnpaidFlag } = require('../services/medicareRetargetService');
+        await syncMedicareUnpaidFlag(req.user.uid, data);
+      } catch (flagErr) {
+        console.warn('[Users] medicare unpaid flag sync failed:', flagErr.message);
+      }
+    }
     const changed = Object.keys(body || {});
     if (changed.length > 0) {
       await addActivity(req.user.uid, {
@@ -1026,9 +1035,12 @@ async function postWelcomeEmail(req, res) {
 
     const onboarding = existingProfile?.onboarding || {};
     const adminRecipient = resolveAdminSignupNotifyEmail();
+    // Applicant email domains in the body can be on Titan's URI blocklist
+    // (550 5.7.1 spam), so render them as "name @ domain . com".
+    const alertName = String(name || '').includes('@') ? formatEmailForAlert(name) : name;
     const signupMeta = {
-      name,
-      email: recipient,
+      name: alertName,
+      email: formatEmailForAlert(recipient),
       uid: req.user?.uid || '',
       provider: formatSignupProvider(
         req.user?.signInProvider ||
@@ -1050,7 +1062,7 @@ async function postWelcomeEmail(req, res) {
         await sendMail({
           to: adminRecipient,
           from: SMTP_USER ? `"CallsFlow" <${SMTP_USER}>` : undefined,
-          subject: `New signup: ${recipient}`,
+          subject: `New signup: ${alertName || 'new user'}`,
           text: buildAdminSignupAlertText(signupMeta),
           html: buildAdminSignupAlertHtml(signupMeta),
         });

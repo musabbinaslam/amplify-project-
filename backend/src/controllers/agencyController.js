@@ -11,6 +11,67 @@ const {
   notifyAgent,
 } = require('../services/notificationService');
 const socketRegistry = require('../sockets/socketRegistry');
+const { sendMail, SMTP_USER } = require('../config/mailer');
+const {
+  resolveAdminSignupNotifyEmail,
+  resolveWebOrigin,
+  formatSignupProvider,
+  buildAgencySignupSubject,
+  buildAgencySignupHtml,
+  buildAgencySignupText,
+} = require('../utils/agencySignupEmail');
+
+/**
+ * Email the admin about a new agency application. Runs in the background and
+ * never throws — a mail failure must not fail the agency registration.
+ */
+async function sendAgencyApplicationEmailInBackground({ agency, reqUser }) {
+  const adminRecipient = resolveAdminSignupNotifyEmail();
+  if (!adminRecipient || !agency) return;
+  if (!SMTP_USER || !process.env.SMTP_PASS) {
+    console.warn('[Agency] SMTP not configured; skipping admin agency application email.');
+    return;
+  }
+
+  try {
+    const app = agency.application || {};
+    const reviewUrl = `${resolveWebOrigin()}/app/admin/agencies?tab=applications&agencyId=${encodeURIComponent(agency.id)}`;
+    const payload = {
+      agencyId: agency.id,
+      agencyName: agency.name,
+      website: app.website || '',
+      founderUid: app.founderUid || reqUser?.uid || '',
+      founderName: app.founderName || reqUser?.name || '',
+      founderEmail: app.founderEmail || reqUser?.email || '',
+      provider: formatSignupProvider(reqUser?.signInProvider),
+      phone: app.phone || '',
+      weeklySpend: app.weeklySpend || '',
+      usedInbound: app.usedInbound || '',
+      verticals: app.verticals || '',
+      hearAbout: app.hearAbout || '',
+      submittedAt: app.submittedAt || new Date().toISOString(),
+      reviewUrl,
+    };
+
+    await sendMail({
+      to: adminRecipient,
+      from: `"CallsFlow" <${SMTP_USER}>`,
+      subject: buildAgencySignupSubject(payload),
+      text: buildAgencySignupText(payload),
+      html: buildAgencySignupHtml(payload),
+    });
+    console.log(`[Agency] Admin agency application email sent to ${adminRecipient} for "${agency.name}"`);
+
+    const db = getDb();
+    if (db && admin && agency.id) {
+      await db.collection('agencies').doc(String(agency.id)).set({
+        adminEmailNotifiedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+  } catch (err) {
+    console.warn('[Agency] Admin agency application email failed:', err?.message || err);
+  }
+}
 
 async function getAgencyMe(req, res) {
   try {
@@ -99,6 +160,8 @@ async function registerAgency(req, res) {
       priority: 'high',
       linkPath,
     }, 'agency_register');
+
+    void sendAgencyApplicationEmailInBackground({ agency, reqUser: req.user });
 
     res.status(201).json({ agency });
   } catch (err) {
