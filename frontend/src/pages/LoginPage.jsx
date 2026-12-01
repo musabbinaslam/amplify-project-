@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
+import { Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import useAuthStore from '../store/authStore';
 import AuthShell from '../components/auth/AuthShell';
@@ -14,9 +15,17 @@ const FIREBASE_ERROR_MAP = {
   'auth/too-many-requests': 'Too many attempts. Please try again later',
   'auth/user-disabled': 'This account has been disabled',
   'auth/invalid-email': 'Invalid email address',
+  'auth/network-request-failed': 'Network error — check your connection and try again',
+  'auth/operation-not-allowed': 'This sign-in method is currently disabled',
+  'auth/popup-blocked': 'Sign-in popup was blocked by your browser. Allow popups and try again.',
   'auth/no-account-yet':
     'No account found for this Google account. Please use Sign up with Google first.',
 };
+
+const IGNORABLE_POPUP_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+]);
 
 const getFirebaseErrorMessage = (error) => {
   const code = error?.code;
@@ -26,12 +35,13 @@ const getFirebaseErrorMessage = (error) => {
 const LoginPage = () => {
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const login = useAuthStore((s) => s.login);
   const googleSignIn = useAuthStore((s) => s.googleSignIn);
-  const resetPassword = useAuthStore((s) => s.resetPassword);
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => searchParams.get('email')?.trim() || '');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [fieldError, setFieldError] = useState(null);
@@ -45,8 +55,9 @@ const LoginPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const trimmedEmail = email.trim();
 
-    if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       triggerShake('email');
       return toast.error('Enter a valid email address');
     }
@@ -57,7 +68,13 @@ const LoginPage = () => {
 
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(trimmedEmail, password);
+      const latestUser = useAuthStore.getState().user;
+      if (latestUser?.onboardingCompleted === false) {
+        toast('Please finish completing your profile setup.');
+        navigate('/signup');
+        return;
+      }
       toast.success('Welcome back!');
       navigate('/app');
     } catch (err) {
@@ -69,14 +86,21 @@ const LoginPage = () => {
   };
 
   const handleGoogleLogin = async () => {
-    if (googleSubmitting) return;
+    if (googleSubmitting || submitting) return;
     setGoogleSubmitting(true);
     try {
-      await googleSignIn();
+      const result = await googleSignIn();
+      if (result?.needsOnboarding) {
+        toast('Finish setting up your profile to continue.');
+        navigate('/signup');
+        return;
+      }
       toast.success('Welcome back!');
       navigate('/app');
     } catch (err) {
-      toast.error(getFirebaseErrorMessage(err));
+      if (!IGNORABLE_POPUP_CODES.has(err?.code)) {
+        toast.error(getFirebaseErrorMessage(err));
+      }
     } finally {
       setGoogleSubmitting(false);
     }
@@ -97,17 +121,9 @@ const LoginPage = () => {
         },
       };
 
-  const handleForgotPassword = async () => {
-    if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
-      return toast.error('Enter your email above first');
-    }
-    try {
-      await resetPassword(email);
-      toast.success('Password reset email sent! Check your inbox.');
-    } catch (err) {
-      toast.error(getFirebaseErrorMessage(err));
-    }
-  };
+  const forgotHref = email.trim()
+    ? `/forgot-password?email=${encodeURIComponent(email.trim())}`
+    : '/forgot-password';
 
   const brandPanel = (
     <>
@@ -125,7 +141,7 @@ const LoginPage = () => {
             type="button"
             className={classes.googleBtn}
             onClick={handleGoogleLogin}
-            disabled={googleSubmitting}
+            disabled={googleSubmitting || submitting}
           >
             <svg className={classes.googleIcon} viewBox="0 0 24 24" width="20" height="20" aria-hidden>
               <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
@@ -167,33 +183,39 @@ const LoginPage = () => {
           <div className={classes.fieldGroup}>
             <div className={classes.labelRow}>
               <label className={classes.label} htmlFor="login-password">Password</label>
+              <Link to={forgotHref} className={classes.forgotLink}>
+                Forgot password?
+              </Link>
+            </div>
+            <div className={classes.passwordWrap}>
+              <input
+                id="login-password"
+                className={`${classes.input} ${classes.passwordInput} ${shakeClasses.shakeTarget} ${
+                  (fieldError === 'password' || fieldError === 'all') ? shakeClasses.isError : ''
+                } ${
+                  (shakingField === 'password' || shakingField === 'all') ? shakeClasses.isShaking : ''
+                }`}
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (fieldError === 'password' || fieldError === 'all') setFieldError(null);
+                }}
+              />
               <button
                 type="button"
-                className={classes.forgotLink}
-                onClick={handleForgotPassword}
+                className={classes.eyeBtn}
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                Forgot password?
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
-            <input
-              id="login-password"
-              className={`${classes.input} ${shakeClasses.shakeTarget} ${
-                (fieldError === 'password' || fieldError === 'all') ? shakeClasses.isError : ''
-              } ${
-                (shakingField === 'password' || shakingField === 'all') ? shakeClasses.isShaking : ''
-              }`}
-              type="password"
-              autoComplete="current-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (fieldError === 'password' || fieldError === 'all') setFieldError(null);
-              }}
-            />
           </div>
 
-          <button className={classes.submitBtn} type="submit" disabled={submitting}>
+          <button className={classes.submitBtn} type="submit" disabled={submitting || googleSubmitting}>
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
         </motion.form>

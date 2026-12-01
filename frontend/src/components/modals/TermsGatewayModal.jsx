@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -9,7 +9,9 @@ import { apiFetch } from '../../services/apiClient';
 import { TOS_VERSION, TOS_HEADER, TOS_TEXT } from '../../utils/legalText';
 
 const TermsGatewayModal = () => {
-  const { user, initAuth } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const setUserField = useAuthStore((s) => s.setUserField);
+  const refreshUserRole = useAuthStore((s) => s.refreshUserRole);
   const [accepted, setAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
@@ -39,9 +41,9 @@ const TermsGatewayModal = () => {
         method: 'POST',
         body: { version: TOS_VERSION },
       });
+      setUserField('acceptedTermsVersion', TOS_VERSION);
+      await refreshUserRole();
       toast.success('Terms accepted successfully!');
-      // Re-initialize auth to pull the fresh user profile with the new acceptedTermsVersion
-      await initAuth();
     } catch (error) {
       console.error('Failed to accept terms:', error);
       toast.error(error.message || 'Failed to accept terms. Please try again.');
@@ -87,7 +89,7 @@ const TermsGatewayModal = () => {
           
           <div style={{ padding: '1.5rem', backgroundColor: 'var(--surface-container-low)' }}>
             <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
-              We've updated our Terms of Service and Privacy Policy. To continue using Calls Flow, you must review and accept the latest terms.
+              We&apos;ve updated our Terms of Service and Privacy Policy. To continue using Calls Flow, you must review and accept the latest terms.
             </p>
           </div>
 

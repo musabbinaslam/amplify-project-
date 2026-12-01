@@ -1,7 +1,8 @@
 const express = require('express');
 const { verifyFirebaseToken } = require('../middleware/auth');
 const { getDashboardSummary } = require('../controllers/dashboardSummaryController');
-const { aiTrainingReadLimiter, aiTrainingWriteLimiter } = require('../middleware/security');
+const { aiTrainingReadLimiter, aiTrainingWriteLimiter, passwordResetLimiter } = require('../middleware/security');
+const { postPasswordChangedNotice } = require('../controllers/authEmailController');
 const {
   getMe,
   getMeBootstrap,
@@ -52,6 +53,7 @@ router.get('/me/bootstrap', getMeBootstrap);
 router.get('/me/dashboard-summary', getDashboardSummary);
 router.patch('/me', patchMe);
 router.post('/me/welcome-email', postWelcomeEmail);
+router.post('/me/password-changed-email', passwordResetLimiter, postPasswordChangedNotice);
 router.get('/me/slug-availability', getSlugAvailability);
 router.get('/me/activity', getActivity);
 router.patch('/me/call-logs/:callLogId/disposition', patchMyCallLogDisposition);
