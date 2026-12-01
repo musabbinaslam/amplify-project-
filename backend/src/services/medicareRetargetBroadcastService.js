@@ -101,7 +101,8 @@ function normalizeCustomCopy(input = {}) {
     .map((item) => clean(item, LIMITS.nextItem))
     .filter(Boolean)
     .slice(0, LIMITS.nextCount);
-  const cta = resolveCtaUrl(input.ctaUrl);
+  const ctaText = clean(input.cta, LIMITS.cta);
+  const cta = ctaText ? resolveCtaUrl(input.ctaUrl) : { url: '' };
   if (cta.error) errors.push(cta.error);
 
   const copy = {
@@ -112,7 +113,7 @@ function normalizeCustomCopy(input = {}) {
     sub: clean(input.sub, LIMITS.sub),
     intro: clean(input.intro, LIMITS.intro),
     body: clean(input.body, LIMITS.body),
-    cta: clean(input.cta, LIMITS.cta),
+    cta: ctaText,
     ctaUrl: cta.url || '',
     nextTitle: clean(input.nextTitle, LIMITS.nextTitle),
     next,
