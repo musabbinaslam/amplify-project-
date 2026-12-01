@@ -148,7 +148,6 @@ const passwordResetLimiter = rateLimit({
     max: LIMIT_PASSWORD_RESET_MAX,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) => getRequestKey(req, 'password-reset'),
     message: { error: 'Too many password reset requests. Please wait a few minutes and try again.' },
 });
 
