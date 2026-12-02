@@ -214,10 +214,10 @@ export function refundAdminCall({ agentId, callLogId, reason }) {
   });
 }
 
-export function upsertAdminCampaign({ id, label, buffer, price, allowRefunds, isRaw }) {
+export function upsertAdminCampaign({ id, label, buffer, price, allowRefunds, isRaw, acaTransferEnabled }) {
   return apiFetch('/api/admin/campaigns', {
     method: 'POST',
-    body: { id, label, buffer, price, allowRefunds, isRaw },
+    body: { id, label, buffer, price, allowRefunds, isRaw, acaTransferEnabled },
   });
 }
 

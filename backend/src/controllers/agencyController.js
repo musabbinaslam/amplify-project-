@@ -485,6 +485,7 @@ async function lockCampaignsForAgency(req, res) {
       if (!CAMPAIGN_CONFIG[campaignId] && !campaigns[campaignId]) return;
       const base = campaigns[campaignId] || CAMPAIGN_CONFIG[campaignId] || {};
       campaigns[campaignId] = {
+        ...base,
         label: base.label || campaignId,
         buffer: Number(base.buffer) || 0,
         price: Number(base.price) || 0,

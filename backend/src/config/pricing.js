@@ -50,6 +50,7 @@ const CAMPAIGN_CONFIG = {
     label: 'ACA Transfers',
     buffer: 120,
     price: 30.00,
+    acaTransferEnabled: true,
   },
 };
 
@@ -98,6 +99,9 @@ function syncPricingConfig() {
                 locked: Boolean(c.locked),
                 allowRefunds: c.allowRefunds !== false,
                 isRaw: c.isRaw === true,
+                acaTransferEnabled: typeof c.acaTransferEnabled === 'boolean'
+                  ? c.acaTransferEnabled
+                  : id === 'aca_transfers',
               };
             });
             if (liveIds.size > 0) {
@@ -150,5 +154,19 @@ function stopPricingSync() {
   }
 }
 
-module.exports = { CAMPAIGN_CONFIG, syncPricingConfig, stopPricingSync };
+/**
+ * Returns true if the campaign uses ACA conference-from-start routing,
+ * Marketplace broker transfer, dialpad, and conference termination safeguards.
+ * Falls back to true for the legacy 'aca_transfers' ID if the flag is not set.
+ */
+function isAcaTransferCampaign(campaignId) {
+  if (!campaignId) return false;
+  const cfg = CAMPAIGN_CONFIG[campaignId];
+  if (cfg && typeof cfg.acaTransferEnabled === 'boolean') {
+    return cfg.acaTransferEnabled;
+  }
+  return campaignId === 'aca_transfers';
+}
+
+module.exports = { CAMPAIGN_CONFIG, syncPricingConfig, stopPricingSync, isAcaTransferCampaign };
 

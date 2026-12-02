@@ -1900,6 +1900,7 @@ async function getAvailableCampaigns(req, res) {
       pauseReason: pausedMap[meta.id]?.reason || '',
       locked: meta.locked,
       agencyId: meta.agencyId,
+      acaTransferEnabled: Boolean(meta.acaTransferEnabled),
     }));
     res.json({ campaigns, agencyId: doc?.agencyId ?? null });
   } catch (err) {
