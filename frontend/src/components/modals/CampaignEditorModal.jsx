@@ -18,7 +18,7 @@ const BOX_VARIANTS = {
   exit: { opacity: 0, y: 16, scale: 0.97, transition: { duration: 0.15 } },
 };
 
-const EMPTY_FORM = { id: '', label: '', buffer: '', price: '', allowRefunds: true, isRaw: false };
+const EMPTY_FORM = { id: '', label: '', buffer: '', price: '', allowRefunds: true, isRaw: false, acaTransferEnabled: false };
 
 /**
  * CampaignEditorModal
@@ -42,6 +42,7 @@ export default function CampaignEditorModal({ campaign, onClose, onSaved }) {
         price: String(campaign.price ?? ''),
         allowRefunds: campaign.allowRefunds !== false,
         isRaw: campaign.isRaw === true,
+        acaTransferEnabled: campaign.acaTransferEnabled === true,
       });
     } else {
       setForm(EMPTY_FORM);
@@ -61,6 +62,7 @@ export default function CampaignEditorModal({ campaign, onClose, onSaved }) {
         price: Number(form.price),
         allowRefunds: Boolean(form.allowRefunds),
         isRaw: Boolean(form.isRaw),
+        acaTransferEnabled: Boolean(form.acaTransferEnabled),
       });
       toast.success(isEdit ? `"${result.campaign.label}" updated!` : `"${result.campaign.label}" created!`);
       onSaved?.(result.campaign);
@@ -210,6 +212,19 @@ export default function CampaignEditorModal({ campaign, onClose, onSaved }) {
               />
               <label htmlFor="campaign-allow-refunds" style={{ margin: 0, fontSize: '14px', cursor: 'pointer' }}>
                 Allow agents to contest calls (refunds)
+              </label>
+            </div>
+
+            <div className={classes.modalField} style={{ flexDirection: 'row', alignItems: 'center', marginTop: '8px' }}>
+              <input
+                id="campaign-aca-transfer"
+                type="checkbox"
+                checked={form.acaTransferEnabled}
+                onChange={(e) => setForm((prev) => ({ ...prev, acaTransferEnabled: e.target.checked }))}
+                style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <label htmlFor="campaign-aca-transfer" style={{ margin: 0, fontSize: '14px', cursor: 'pointer' }}>
+                Enable Marketplace Transfer &amp; Dialpad (ACA conference routing)
               </label>
             </div>
 

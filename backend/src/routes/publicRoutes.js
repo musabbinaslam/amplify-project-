@@ -127,6 +127,9 @@ router.get('/campaigns', async (req, res) => {
       label: cfg.label,
       price: cfg.price,
       buffer: cfg.buffer,
+      acaTransferEnabled: typeof cfg.acaTransferEnabled === 'boolean'
+        ? cfg.acaTransferEnabled
+        : id === 'aca_transfers',
       paused: Boolean(pausedMap[id]?.paused),
       pauseReason: pausedMap[id]?.reason || '',
     }));
