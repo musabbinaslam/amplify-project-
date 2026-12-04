@@ -211,15 +211,6 @@ router.get('/medicare-retarget/custom/broadcasts', async (req, res) => {
     sendBroadcastError(res, 'broadcasts', err);
   }
 });
-router.get('/medicare-retarget/custom/broadcasts/:id', async (req, res) => {
-  try {
-    const out = await medicareBroadcast.getBroadcast(req.params.id);
-    if (!out) return res.status(404).json({ error: 'Broadcast not found' });
-    res.json(out);
-  } catch (err) {
-    sendBroadcastError(res, 'broadcast', err);
-  }
-});
 router.post('/medicare-retarget/custom/broadcasts/:id/cancel', async (req, res) => {
   try {
     const out = await medicareBroadcast.cancelBroadcast(req.params.id);
