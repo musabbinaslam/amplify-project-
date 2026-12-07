@@ -698,8 +698,9 @@ exports.handleCallCompleted = async (req, res) => {
     }
 
     // ── Referral Stage 3: Check if this agent just "went live" ──────────────
-    // "Goes live" = first completed call with duration ≥ 30 seconds
-    if (resolvedAgentId && savedLog?.status === 'completed' && Number(savedLog?.duration || 0) >= 30) {
+    // "Goes live" = first completed call meeting REFERRAL_CONFIG.minGoLiveCallDurationSec
+    const { REFERRAL_CONFIG } = require('../config/referrals');
+    if (resolvedAgentId && savedLog?.status === 'completed' && Number(savedLog?.duration || 0) >= REFERRAL_CONFIG.minGoLiveCallDurationSec) {
         try {
             const referralService = require('../services/referralService');
             await referralService.advanceToLive(resolvedAgentId);
