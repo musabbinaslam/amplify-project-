@@ -178,51 +178,228 @@ function isForceChargeTx(tx) {
   return tx?.metadata?.reason === FORCE_CHARGE_REASON;
 }
 
+function txId(tx) {
+  return tx?.id || `${txCreatedMs(tx)}:${tx?.amountCents || 0}:${tx?.metadata?.campaignId || ''}`;
+}
+
+async function loadAgentForceChargedLogs(db, agentId) {
+  try {
+    const snap = await db.collection('users').doc(agentId).collection('callLogs')
+      .where('forceCharged', '==', true)
+      .limit(80)
+      .get();
+    return snap.docs.map((doc) => {
+      const data = doc.data() || {};
+      return {
+        id: doc.id,
+        agentId,
+        callSid: data.callSid || null,
+        campaign: data.campaign || null,
+        forceChargedAt: toIso(data.forceChargedAt) || null,
+        forceChargeCents: Number.isFinite(Number(data.forceChargeCents))
+          ? Number(data.forceChargeCents)
+          : null,
+        createdAt: toIso(data.createdAt) || data.timestamp || null,
+      };
+    });
+  } catch (err) {
+    console.warn('[callTrace] forceCharged log lookup failed:', agentId, err.message);
+    return [];
+  }
+}
+
+/**
+ * Each wallet force-charge may map to at most one call log.
+ * Claim txs already represented on the agent's forceCharged logs first,
+ * then only apply leftovers to the current trace (callSid preferred).
+ */
+function claimTxsAlreadyStamped(txs, existingForcedLogs) {
+  const claimed = new Set();
+  const logs = [...(existingForcedLogs || [])];
+
+  // Exact callSid wins
+  for (const log of logs) {
+    if (!log.callSid) continue;
+    const tx = txs.find(
+      (t) => !claimed.has(txId(t)) && t.metadata?.callSid && t.metadata.callSid === log.callSid,
+    );
+    if (tx) claimed.add(txId(tx));
+  }
+
+  // Older charges: one stamp timestamp → one tx (closest amount/campaign)
+  for (const log of logs) {
+    const stampMs = log.forceChargedAt ? new Date(log.forceChargedAt).getTime() : 0;
+    if (!stampMs) continue;
+    const already = txs.find(
+      (t) => claimed.has(txId(t)) && t.metadata?.callSid && t.metadata.callSid === log.callSid,
+    );
+    if (already) continue;
+
+    let best = null;
+    let bestGap = Infinity;
+    for (const t of txs) {
+      if (claimed.has(txId(t))) continue;
+      if (t.metadata?.callSid) continue; // those only bind via callSid
+      const gap = Math.abs(txCreatedMs(t) - stampMs);
+      if (gap > 5_000) continue;
+      if (log.forceChargeCents != null && Number(t.amountCents) !== Number(log.forceChargeCents)) continue;
+      if (log.campaign && t.metadata?.campaignId && log.campaign !== t.metadata.campaignId) continue;
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = t;
+      }
+    }
+    if (best) claimed.add(txId(best));
+  }
+
+  return claimed;
+}
+
+function clearForceChargeFields(log) {
+  log.forceCharged = false;
+  log.forceChargedAt = null;
+  log.forceChargeCents = null;
+  log.isBillable = false;
+  log.cost = 0;
+}
+
+async function unstampForceChargedLog(db, agentId, logId) {
+  if (!db || !agentId || !logId) return;
+  const { FieldValue } = admin.firestore;
+  await db.collection('users').doc(agentId).collection('callLogs').doc(logId).set(
+    {
+      forceCharged: false,
+      forceChargedAt: FieldValue.delete(),
+      forceChargedBy: FieldValue.delete(),
+      forceChargeCents: FieldValue.delete(),
+      isBillable: false,
+      cost: 0,
+    },
+    { merge: true },
+  );
+}
+
+/**
+ * One wallet debit timestamp must only stamp one call. When older backfill
+ * wrote the same forceChargedAt onto multiple logs, keep the closest call
+ * and clear the rest (response + Firestore).
+ */
+function reconcileDuplicateForceChargeStamps(db, enriched, forcedByAgent) {
+  const clearIds = new Set();
+  const repairs = [];
+
+  for (const [agentId, forced] of Object.entries(forcedByAgent || {})) {
+    const groups = new Map();
+    for (const log of forced || []) {
+      const key = log.forceChargedAt || log.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(log);
+    }
+
+    for (const [, list] of groups) {
+      if (list.length < 2) continue;
+      const stampMs = list[0].forceChargedAt
+        ? new Date(list[0].forceChargedAt).getTime()
+        : 0;
+      const sorted = [...list].sort((a, b) => {
+        const aMs = logCreatedMs(a);
+        const bMs = logCreatedMs(b);
+        const aOk = !stampMs || aMs <= stampMs + 60_000;
+        const bOk = !stampMs || bMs <= stampMs + 60_000;
+        if (aOk !== bOk) return aOk ? -1 : 1;
+        return Math.abs(stampMs - aMs) - Math.abs(stampMs - bMs);
+      });
+      for (const dup of sorted.slice(1)) {
+        clearIds.add(dup.id);
+        repairs.push(unstampForceChargedLog(db, agentId, dup.id));
+      }
+    }
+  }
+
+  for (const log of enriched) {
+    if (clearIds.has(log.id) && log.forceCharged) {
+      clearForceChargeFields(log);
+    }
+  }
+
+  if (repairs.length) {
+    Promise.allSettled(repairs).then((results) => {
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed) console.warn(`[callTrace] duplicate force-charge unstamp failed for ${failed} log(s)`);
+      else console.log(`[callTrace] Cleared ${repairs.length} duplicate force-charge stamp(s)`);
+    });
+  }
+
+  return clearIds;
+}
+
 /**
  * Reconcile wallet force-charge debits onto call logs that were never stamped
  * (charges before Call Trace started writing forceCharged on the log).
- * Best-effort heals Firestore so the next lookup is permanent.
+ * Heals Firestore only on exact callSid matches — heuristic matches are display-only
+ * so one debit cannot permanently stamp every later call for that agent.
  */
 async function enrichLogsFromForceChargeHistory(callLogs) {
-  const pending = (callLogs || []).filter((l) => l?.agentId && !l.forceCharged);
-  if (!pending.length) return callLogs || [];
+  const enriched = (callLogs || []).map((log) => ({ ...log }));
+  const agentIds = [...new Set(enriched.map((l) => l?.agentId).filter(Boolean))];
+  if (!agentIds.length) return enriched;
 
   const db = getDb();
-  if (!db) return callLogs || [];
+  if (!db) return enriched;
 
-  const agentIds = [...new Set(pending.map((l) => l.agentId))];
   const txsByAgent = {};
+  const forcedByAgent = {};
   await Promise.all(agentIds.map(async (agentId) => {
-    try {
-      const txs = await walletService.getTransactions(agentId, FORCE_CHARGE_TX_LIMIT);
-      txsByAgent[agentId] = (txs || []).filter(isForceChargeTx);
-    } catch (err) {
-      console.warn('[callTrace] force-charge tx lookup failed:', agentId, err.message);
-      txsByAgent[agentId] = [];
-    }
+    const [txs, forced] = await Promise.all([
+      walletService.getTransactions(agentId, FORCE_CHARGE_TX_LIMIT)
+        .then((rows) => (rows || []).filter(isForceChargeTx))
+        .catch((err) => {
+          console.warn('[callTrace] force-charge tx lookup failed:', agentId, err.message);
+          return [];
+        }),
+      loadAgentForceChargedLogs(db, agentId),
+    ]);
+    txsByAgent[agentId] = txs;
+    forcedByAgent[agentId] = forced;
   }));
 
-  const claimedLogIds = new Set();
-  const heals = [];
-  const enriched = (callLogs || []).map((log) => ({ ...log }));
+  // Fix bad historical stamps before claiming txs / overlaying
+  const clearedDupIds = reconcileDuplicateForceChargeStamps(db, enriched, forcedByAgent);
+  for (const agentId of agentIds) {
+    forcedByAgent[agentId] = (forcedByAgent[agentId] || []).filter((l) => !clearedDupIds.has(l.id));
+  }
 
-  // Pass 1: exact callSid match from newer charges
+  const claimedTxIds = new Set();
+  for (const agentId of agentIds) {
+    for (const id of claimTxsAlreadyStamped(txsByAgent[agentId] || [], forcedByAgent[agentId] || [])) {
+      claimedTxIds.add(id);
+    }
+  }
+
+  const claimedLogIds = new Set(enriched.filter((l) => l.forceCharged).map((l) => l.id));
+  const heals = [];
+
+  // Pass 1: exact callSid match (safe to heal)
   for (const log of enriched) {
-    if (!log.agentId || log.forceCharged || claimedLogIds.has(log.id)) continue;
-    if (!log.callSid) continue;
+    if (!log.agentId || log.forceCharged || claimedLogIds.has(log.id) || !log.callSid) continue;
     const match = (txsByAgent[log.agentId] || []).find(
-      (tx) => tx.metadata?.callSid && tx.metadata.callSid === log.callSid,
+      (tx) => !claimedTxIds.has(txId(tx))
+        && tx.metadata?.callSid
+        && tx.metadata.callSid === log.callSid,
     );
     if (!match) continue;
+    claimedTxIds.add(txId(match));
     claimedLogIds.add(log.id);
     applyForceChargeOverlay(log, match);
     heals.push(healForceChargedLog(db, log, match));
   }
 
-  // Pass 2: older charges without callSid — match agent + campaign, call before debit
+  // Pass 2: leftover no-callSid txs — closest eligible call on THIS trace only.
+  // Display overlay only (no Firestore heal) so searching other numbers cannot
+  // permanently re-stamp the same debit onto every call.
   for (const agentId of agentIds) {
     const leftoverTxs = (txsByAgent[agentId] || [])
-      .filter((tx) => !tx.metadata?.callSid)
+      .filter((tx) => !claimedTxIds.has(txId(tx)) && !tx.metadata?.callSid)
       .sort((a, b) => txCreatedMs(a) - txCreatedMs(b));
 
     for (const tx of leftoverTxs) {
@@ -232,27 +409,21 @@ async function enrichLogsFromForceChargeHistory(callLogs) {
         .filter((log) => {
           if (log.agentId !== agentId || log.forceCharged || claimedLogIds.has(log.id)) return false;
           if (campaignId && log.campaign && log.campaign !== campaignId) return false;
-          // Prefer never-billed / zero-cost calls (typical force-charge targets)
           if (log.isBillable && Number(log.cost || 0) > 0) return false;
           const callMs = logCreatedMs(log);
           if (!callMs || !txMs) return false;
-          // Charge at/after the call (small skew), and within a tight window
           if (callMs > txMs + 60_000) return false;
           if (txMs - callMs > FORCE_CHARGE_MATCH_WINDOW_MS) return false;
           return true;
         })
-        .sort((a, b) => {
-          // Closest call before the debit wins
-          const da = Math.abs(txMs - logCreatedMs(a));
-          const dbGap = Math.abs(txMs - logCreatedMs(b));
-          return da - dbGap;
-        });
+        .sort((a, b) => Math.abs(txMs - logCreatedMs(a)) - Math.abs(txMs - logCreatedMs(b)));
 
       const pick = candidates[0];
       if (!pick) continue;
+      claimedTxIds.add(txId(tx));
       claimedLogIds.add(pick.id);
       applyForceChargeOverlay(pick, tx);
-      heals.push(healForceChargedLog(db, pick, tx));
+      // intentionally no heal — keep heuristic matches ephemeral
     }
   }
 
@@ -299,6 +470,79 @@ async function healForceChargedLog(db, log, tx) {
   await db.collection('users').doc(log.agentId).collection('callLogs').doc(log.id).set(payload, { merge: true });
 }
 
+/**
+ * Build a best-effort timeline from durable Firestore call logs when Redis
+ * never recorded ping/route events (pre–Call Trace deploys, flushed keys, etc.).
+ */
+function synthesizeTimelineFromLogs(callLogs, e164) {
+  const events = [];
+  for (const log of callLogs || []) {
+    const endAt = logCreatedMs(log);
+    if (!endAt) continue;
+    const durationMs = Math.max(0, (Number(log.duration) || 0) * 1000);
+    const startAt = Math.max(0, endAt - durationMs);
+    const phone = e164 || log.from || null;
+    const base = {
+      phone,
+      campaignId: log.campaign || null,
+      agentId: log.agentId || null,
+      callSid: log.callSid || null,
+      source: 'call_log',
+    };
+
+    events.push({
+      ...base,
+      id: `clog-in-${log.id}`,
+      at: startAt || endAt,
+      type: 'incoming',
+      to: log.to || null,
+      detail: 'Reconstructed from call log',
+    });
+
+    if (log.agentId) {
+      events.push({
+        ...base,
+        id: `clog-act-${log.id}`,
+        at: (startAt || endAt) + 1,
+        type: 'active_snapshot',
+        detail: 'Reconstructed from call log',
+      });
+    }
+
+    const disp = log.disposition ? ` · ${log.disposition}` : '';
+    events.push({
+      ...base,
+      id: `clog-bill-${log.id}`,
+      at: endAt,
+      type: 'billing',
+      costCents: Math.round(Number(log.cost || 0) * 100),
+      detail: `${Number(log.duration) || 0}s ${log.isBillable ? 'billable' : 'not billable'}${disp}`,
+    });
+  }
+  events.sort((a, b) => (a.at || 0) - (b.at || 0));
+  return events;
+}
+
+function mergeTimelineWithLogs(redisTimeline, callLogs, e164) {
+  const live = Array.isArray(redisTimeline) ? [...redisTimeline] : [];
+  const covered = new Set(
+    live.map((e) => e?.callSid).filter(Boolean),
+  );
+  const missingLogs = (callLogs || []).filter((log) => {
+    if (!log?.callSid) return true;
+    return !covered.has(log.callSid);
+  });
+  if (!missingLogs.length) {
+    return { timeline: live, timelineSource: live.length ? 'redis' : 'empty' };
+  }
+  const synthesized = synthesizeTimelineFromLogs(missingLogs, e164);
+  if (!live.length) {
+    return { timeline: synthesized, timelineSource: synthesized.length ? 'call_logs' : 'empty' };
+  }
+  const merged = [...live, ...synthesized].sort((a, b) => (a.at || 0) - (b.at || 0));
+  return { timeline: merged, timelineSource: 'mixed' };
+}
+
 async function assembleTrace(parsed) {
   let last10 = parsed.last10 || null;
   let e164 = parsed.e164 || null;
@@ -309,7 +553,7 @@ async function assembleTrace(parsed) {
     if (last10) e164 = `+1${last10}`;
   }
 
-  const [timeline, live, rawLogs] = await Promise.all([
+  const [redisTimeline, live, rawLogs] = await Promise.all([
     last10 ? callTrace.getTimelineByLast10(last10) : Promise.resolve([]),
     last10 ? callTrace.getLive(last10) : Promise.resolve(null),
     parsed.kind === 'sid'
@@ -318,6 +562,7 @@ async function assembleTrace(parsed) {
   ]);
 
   const callLogs = await enrichLogsFromForceChargeHistory(rawLogs);
+  const { timeline, timelineSource } = mergeTimelineWithLogs(redisTimeline, callLogs, e164);
 
   const agentIds = [
     ...timeline.map((e) => e.agentId),
@@ -334,6 +579,7 @@ async function assembleTrace(parsed) {
       callSid: callSid || null,
     },
     timeline,
+    timelineSource,
     live,
     callLogs,
     agentMeta,

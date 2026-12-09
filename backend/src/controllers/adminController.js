@@ -36,6 +36,9 @@ function getCampaigns(campaignControls = null) {
     price: cfg.price,
     allowRefunds: cfg.allowRefunds,
     isRaw: cfg.isRaw === true,
+    acaTransferEnabled: typeof cfg.acaTransferEnabled === 'boolean'
+      ? cfg.acaTransferEnabled
+      : id === 'aca_transfers',
     paused: Boolean(pausedMap[id]?.paused),
     pauseReason: pausedMap[id]?.reason || '',
   }));
@@ -51,7 +54,7 @@ const upsertCampaign = async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
-    const { id, label, buffer, price, allowRefunds, isRaw } = req.body || {};
+    const { id, label, buffer, price, allowRefunds, isRaw, acaTransferEnabled } = req.body || {};
 
     // ── Validation ────────────────────────────────────────────────────────────
     if (!id || typeof id !== 'string' || !/^[a-z0-9_]+$/.test(id.trim())) {
@@ -69,10 +72,13 @@ const upsertCampaign = async (req, res) => {
       return res.status(400).json({ error: 'Price must be a non-negative number.' });
     }
 
+    const campaignId = id.trim().toLowerCase();
     const allowRefundsBool = typeof allowRefunds === 'boolean' ? allowRefunds : true;
     const isRawBool = typeof isRaw === 'boolean' ? isRaw : false;
+    const acaTransferEnabledBool = typeof acaTransferEnabled === 'boolean'
+      ? acaTransferEnabled
+      : campaignId === 'aca_transfers';
 
-    const campaignId = id.trim().toLowerCase();
     const isNew = !Object.prototype.hasOwnProperty.call(CAMPAIGN_CONFIG, campaignId);
 
     const ref = db.collection('system').doc('pricing');
@@ -85,6 +91,7 @@ const upsertCampaign = async (req, res) => {
             price: priceNum,
             allowRefunds: allowRefundsBool,
             isRaw: isRawBool,
+            acaTransferEnabled: acaTransferEnabledBool,
           },
         },
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -94,7 +101,7 @@ const upsertCampaign = async (req, res) => {
     );
 
     console.log(`[Admin] Campaign "${campaignId}" ${isNew ? 'created' : 'updated'} by ${req.user?.uid}`);
-    res.json({ success: true, isNew, campaign: { id: campaignId, label: label.trim(), buffer: bufferNum, price: priceNum, allowRefunds: allowRefundsBool, isRaw: isRawBool } });
+    res.json({ success: true, isNew, campaign: { id: campaignId, label: label.trim(), buffer: bufferNum, price: priceNum, allowRefunds: allowRefundsBool, isRaw: isRawBool, acaTransferEnabled: acaTransferEnabledBool } });
   } catch (err) {
     console.error('[Admin] upsertCampaign error:', err.message);
     res.status(500).json({ error: 'Failed to save campaign' });
@@ -880,6 +887,71 @@ async function getAnalyticsBundle(req, res) {
     console.error('[Admin] getAnalyticsBundle:', err.message);
     const status = err.message === 'Invalid date range' ? 400 : 500;
     res.status(status).json({ error: err.message || 'Failed to load analytics bundle' });
+  }
+}
+
+const SIGNUP_ANALYTICS_MAX = 5000;
+
+/**
+ * GET /api/admin/signup-analytics?from&to&tz
+ * New signups in range grouped by onboarding vertical, with the call spend
+ * those new agents generated in the same range and a daily trend.
+ */
+async function getSignupAnalytics(req, res) {
+  try {
+    const { from, end, tz } = parseRange(req.query || {});
+    const { aggregateSignups } = require('../services/signupAnalyticsService');
+    const { value, hit, ageMs } = await cached(
+      'signupMetrics',
+      `signups|${cacheKey(from, end)}|${tz || 'UTC'}`,
+      ANALYTICS_CACHE_TTL_SEC,
+      async () => {
+        const db = getDb();
+        if (!db) throw new Error('Database unavailable');
+        const snap = await db.collection('users')
+          .where('onboarding.completedAt', '>=', from.toISOString())
+          .where('onboarding.completedAt', '<=', end.toISOString())
+          .select('onboarding.verticals', 'onboarding.completedAt')
+          .limit(SIGNUP_ANALYTICS_MAX)
+          .get();
+        const users = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+        // Reuse the (cached) analytics bundle for per-agent spend in the same range.
+        const { value: bundle } = await cached(
+          'callMetrics',
+          `bundle|${cacheKey(from, end)}|${tz || 'UTC'}`,
+          ANALYTICS_CACHE_TTL_SEC,
+          () => computeAnalyticsBundle(from, end, tz),
+        );
+        const spendByAgent = new Map(
+          (bundle?.agents || []).map((a) => [a.agentId, Number(a.totalCost) || 0]),
+        );
+
+        return {
+          ...aggregateSignups({
+            users,
+            spendByAgent,
+            fromKey: dayKey(from, tz),
+            toKey: dayKey(end, tz),
+            tz,
+          }),
+          meta: {
+            generatedAt: new Date().toISOString(),
+            source: 'firestore.users.onboarding',
+            truncated: snap.size >= SIGNUP_ANALYTICS_MAX,
+          },
+        };
+      },
+    );
+    res.json({
+      ...value,
+      cached: hit,
+      meta: { ...(value.meta || {}), cacheAgeMs: ageMs },
+    });
+  } catch (err) {
+    console.error('[Admin] getSignupAnalytics:', err.message);
+    const status = err.message === 'Invalid date range' ? 400 : 500;
+    res.status(status).json({ error: err.message || 'Failed to load signup analytics' });
   }
 }
 
@@ -2154,6 +2226,7 @@ async function exportExcelReport(req, res) {
 module.exports = {
   getOverviewLite,
   getAnalyticsBundle,
+  getSignupAnalytics,
   getLiveCalls,
   forceRemoveAgent,
   patchAdminCallLogDisposition,

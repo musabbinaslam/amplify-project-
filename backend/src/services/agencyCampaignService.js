@@ -39,6 +39,7 @@ async function releaseCampaignsForAgency(agencyId, { lockedCampaignIds = [] } = 
     const base = campaigns[campaignId] || CAMPAIGN_CONFIG[campaignId];
     if (!base) return;
     campaigns[campaignId] = {
+      ...base,
       label: base.label || campaignId,
       buffer: Number(base.buffer) || 0,
       price: Number(base.price) || 0,
