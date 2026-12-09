@@ -10,14 +10,14 @@ import {
   Sparkles,
   Filter,
   CheckCircle2,
-  Calendar,
+  Signal,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { useSubtlePageMotion } from '../../hooks/useSubtlePageMotion';
 import { ADMIN_CATEGORIES } from '../../config/adminModules';
 import AdminPageShell from '../../components/admin/AdminPageShell';
-import { downloadAdminExcelReport, getAdminOverviewLite } from '../../services/adminService';
+import { downloadAdminExcelReport, downloadPingExcelReport, getAdminOverviewLite } from '../../services/adminService';
 import classes from './AdminExportPage.module.css';
 
 const DEFAULT_CAMPAIGNS = [
@@ -39,6 +39,7 @@ const TEMPLATES = [
     icon: Layers,
     scope: 'all',
     range: '7d',
+    isPing: false,
   },
   {
     id: 'calls',
@@ -48,6 +49,7 @@ const TEMPLATES = [
     icon: PhoneCall,
     scope: 'calls',
     range: '7d',
+    isPing: false,
   },
   {
     id: 'agents',
@@ -57,6 +59,7 @@ const TEMPLATES = [
     icon: Users,
     scope: 'agents',
     range: '30d',
+    isPing: false,
   },
   {
     id: 'campaigns',
@@ -66,6 +69,17 @@ const TEMPLATES = [
     icon: TrendingUp,
     scope: 'campaigns',
     range: '30d',
+    isPing: false,
+  },
+  {
+    id: 'pings',
+    title: 'Ping & Confirm Log',
+    description: 'Raw log of every inbound ping and confirm request — phone numbers, states, campaigns, accept/reject result and reason.',
+    badge: 'Raw Pings',
+    icon: Signal,
+    scope: 'pings',
+    range: 'today',
+    isPing: true,
   },
 ];
 
@@ -86,37 +100,125 @@ const STATUS_OPTIONS = [
   { value: 'missed', label: 'Missed / Unanswered Only' },
 ];
 
-function computeRangeDates(preset, customStart, customEnd) {
+const PING_RESULT_OPTIONS = [
+  { value: 'all', label: 'All Results (Accept + Reject)' },
+  { value: 'reject', label: 'Rejected Only' },
+  { value: 'accept', label: 'Accepted Only' },
+];
+
+const BROWSER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+
+const TIMEZONE_OPTIONS = [
+  { value: 'America/New_York', label: 'Eastern Time (ET) — business day' },
+  { value: 'America/Chicago', label: 'Central Time (CT)' },
+  { value: 'America/Denver', label: 'Mountain Time (MT)' },
+  { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
+  ...(['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'].includes(BROWSER_TZ)
+    ? []
+    : [{ value: BROWSER_TZ, label: `My local time (${BROWSER_TZ})` }]),
+];
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Wall-clock parts of `date` as seen in `timeZone`. */
+function zonedParts(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(date);
+  const get = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour') % 24,
+    minute: get('minute'),
+    second: get('second'),
+  };
+}
+
+/** Offset (ms) of `timeZone` from UTC at instant `ms`. */
+function zoneOffsetMs(ms, timeZone) {
+  const p = zonedParts(new Date(ms), timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+
+/** UTC instant of local midnight for calendar date y-m-d in `timeZone` (DST-safe). */
+function zonedMidnight(year, month, day, timeZone) {
+  const guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+  let ms = guess - zoneOffsetMs(guess, timeZone);
+  ms = guess - zoneOffsetMs(ms, timeZone);
+  return ms;
+}
+
+/** Shift a calendar date by n days (pure calendar math, no tz). */
+function addDays({ year, month, day }, n) {
+  const d = new Date(Date.UTC(year, month - 1, day) + n * DAY_MS);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+function startOfDay(cal, tz) {
+  return zonedMidnight(cal.year, cal.month, cal.day, tz);
+}
+
+function endOfDay(cal, tz) {
+  const next = addDays(cal, 1);
+  return zonedMidnight(next.year, next.month, next.day, tz) - 1;
+}
+
+function parseYmd(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str || ''));
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+function todayYmd(tz) {
+  const p = zonedParts(new Date(), tz);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+/**
+ * Compute export window with calendar-day boundaries in the selected business
+ * timezone (not the admin's browser timezone), so "Yesterday" means the full
+ * US business day even when exporting from Pakistan.
+ */
+function computeRangeDates(preset, customStart, customEnd, tz = 'America/New_York') {
   const now = new Date();
+  const nowMs = now.getTime();
+  const p = zonedParts(now, tz);
+  const today = { year: p.year, month: p.month, day: p.day };
+
   if (preset === 'today') {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    return { from: start.toISOString(), to: now.toISOString() };
+    return { from: new Date(startOfDay(today, tz)).toISOString(), to: now.toISOString() };
   }
   if (preset === 'yesterday') {
-    const yest = new Date(now.getTime() - 24 * 3600 * 1000);
-    const start = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate(), 0, 0, 0);
-    const end = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate(), 23, 59, 59);
-    return { from: start.toISOString(), to: end.toISOString() };
+    const y = addDays(today, -1);
+    return {
+      from: new Date(startOfDay(y, tz)).toISOString(),
+      to: new Date(endOfDay(y, tz)).toISOString(),
+    };
   }
-  if (preset === '7d') {
-    const start = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-    return { from: start.toISOString(), to: now.toISOString() };
-  }
-  if (preset === '30d') {
-    const start = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
-    return { from: start.toISOString(), to: now.toISOString() };
-  }
-  if (preset === '90d') {
-    const start = new Date(now.getTime() - 90 * 24 * 3600 * 1000);
-    return { from: start.toISOString(), to: now.toISOString() };
+  if (preset === '7d' || preset === '30d' || preset === '90d') {
+    const days = preset === '7d' ? 7 : preset === '30d' ? 30 : 90;
+    return { from: new Date(nowMs - days * DAY_MS).toISOString(), to: now.toISOString() };
   }
   if (preset === 'month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
-    return { from: start.toISOString(), to: now.toISOString() };
+    const first = { year: today.year, month: today.month, day: 1 };
+    return { from: new Date(startOfDay(first, tz)).toISOString(), to: now.toISOString() };
   }
+
+  const startCal = parseYmd(customStart);
+  const endCal = parseYmd(customEnd);
   return {
-    from: customStart ? new Date(`${customStart}T00:00:00Z`).toISOString() : new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString(),
-    to: customEnd ? new Date(`${customEnd}T23:59:59Z`).toISOString() : now.toISOString(),
+    from: startCal ? new Date(startOfDay(startCal, tz)).toISOString() : new Date(nowMs - 7 * DAY_MS).toISOString(),
+    to: endCal ? new Date(Math.min(endOfDay(endCal, tz), nowMs)).toISOString() : now.toISOString(),
   };
 }
 
@@ -129,13 +231,17 @@ export default function AdminExportPage() {
   const [status, setStatus] = useState('all');
   const [campaignsList, setCampaignsList] = useState([]);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingPings, setDownloadingPings] = useState(false);
+  const [pingResult, setPingResult] = useState('all');
   const [previewTab, setPreviewTab] = useState('calls');
+  const [exportTz, setExportTz] = useState('America/New_York');
 
   const [customStart, setCustomStart] = useState(() => {
-    const d = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-    return d.toISOString().slice(0, 10);
+    const d = parseYmd(todayYmd('America/New_York'));
+    const s = addDays(d, -7);
+    return `${s.year}-${String(s.month).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`;
   });
-  const [customEnd, setCustomEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customEnd, setCustomEnd] = useState(() => todayYmd('America/New_York'));
 
   useEffect(() => {
     let active = true;
@@ -177,8 +283,8 @@ export default function AdminExportPage() {
     setDownloading(true);
     const toastId = toast.loading('Generating CallsFlow formatted Excel (.xlsx) workbook...');
     try {
-      const { from, to } = computeRangeDates(rangePreset, customStart, customEnd);
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+      const { from, to } = computeRangeDates(rangePreset, customStart, customEnd, exportTz);
+      const tz = exportTz;
 
       const res = await downloadAdminExcelReport({
         reportType,
@@ -195,6 +301,24 @@ export default function AdminExportPage() {
       toast.error(err.message || 'Failed to download Excel file', { id: toastId });
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const isPingTemplate = selectedTemplate === 'pings';
+
+  const handleDownloadPings = async () => {
+    setDownloadingPings(true);
+    const toastId = toast.loading('Generating Ping & Confirm Log (.xlsx)...');
+    try {
+      const { from, to } = computeRangeDates(rangePreset, customStart, customEnd, exportTz);
+      const tz = exportTz;
+      const res = await downloadPingExcelReport({ campaign, from, to, tz, resultFilter: pingResult });
+      toast.success(`Downloaded ${res.filename}`, { id: toastId });
+    } catch (err) {
+      console.error('Ping download error:', err);
+      toast.error(err.message || 'Failed to download ping report', { id: toastId });
+    } finally {
+      setDownloadingPings(false);
     }
   };
 
@@ -303,18 +427,57 @@ export default function AdminExportPage() {
               </select>
             </div>
 
-            {/* Call Status */}
+            {/* Call Status / Ping Result */}
+            {isPingTemplate ? (
+              <div className={classes.fieldGroup}>
+                <label htmlFor="cfg-ping-result" className={classes.label}>
+                  Ping Result Filter
+                </label>
+                <select
+                  id="cfg-ping-result"
+                  className={classes.select}
+                  value={pingResult}
+                  onChange={(e) => setPingResult(e.target.value)}
+                >
+                  {PING_RESULT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className={classes.fieldGroup}>
+                <label htmlFor="cfg-status" className={classes.label}>
+                  Call Outcome / Billable Filter
+                </label>
+                <select
+                  id="cfg-status"
+                  className={classes.select}
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Timezone for day boundaries + timestamps */}
             <div className={classes.fieldGroup}>
-              <label htmlFor="cfg-status" className={classes.label}>
-                Call Outcome / Billable Filter
+              <label htmlFor="cfg-tz" className={classes.label}>
+                Report Timezone
               </label>
               <select
-                id="cfg-status"
+                id="cfg-tz"
                 className={classes.select}
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
+                value={exportTz}
+                onChange={(e) => setExportTz(e.target.value)}
               >
-                {STATUS_OPTIONS.map((opt) => (
+                {TIMEZONE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -365,24 +528,45 @@ export default function AdminExportPage() {
 
             {/* Action Box */}
             <div className={classes.downloadActionBox}>
-              <button
-                type="button"
-                className={classes.exportBtn}
-                onClick={handleDownload}
-                disabled={downloading}
-              >
-                {downloading ? (
-                  <>
-                    <Loader2 size={17} className={classes.spin} />
-                    <span>Generating Workbook...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download size={17} />
-                    <span>Download Excel (.xlsx)</span>
-                  </>
-                )}
-              </button>
+              {isPingTemplate ? (
+                <button
+                  type="button"
+                  className={classes.exportBtn}
+                  onClick={handleDownloadPings}
+                  disabled={downloadingPings}
+                >
+                  {downloadingPings ? (
+                    <>
+                      <Loader2 size={17} className={classes.spin} />
+                      <span>Generating Ping Log...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download size={17} />
+                      <span>Download Ping Log (.xlsx)</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={classes.exportBtn}
+                  onClick={handleDownload}
+                  disabled={downloading}
+                >
+                  {downloading ? (
+                    <>
+                      <Loader2 size={17} className={classes.spin} />
+                      <span>Generating Workbook...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download size={17} />
+                      <span>Download Excel (.xlsx)</span>
+                    </>
+                  )}
+                </button>
+              )}
 
               <div className={classes.exportMetaBadges}>
                 <span className={classes.metaBadge}>

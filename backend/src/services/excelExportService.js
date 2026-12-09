@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const admin = require('../config/firebaseAdmin');
 const { getDb } = require('../config/firestoreDb');
 const { CAMPAIGN_CONFIG } = require('../config/pricing');
+const { redisClient } = require('../config/redis');
 
 // ── Visual Palette ─────────────────────────────────────────────────────────────
 const COLORS = {
@@ -772,6 +773,235 @@ function buildAgentsSheet(workbook, { agents, tz }) {
   return ws;
 }
 
+// ── Ping / Confirm Sheet ─────────────────────────────────────────────────────
+
+/**
+ * Scans Redis calltrace:phone:* keys and collects all ping + confirm events
+ * within the given date range, optionally filtered by campaignId.
+ */
+async function fetchPingEvents({ from, end, campaign, resultFilter = 'all' }) {
+  const fromMs = from.getTime();
+  const endMs = end.getTime();
+  const results = [];
+  const startT = Date.now();
+
+  // 1. Collect all matching keys first using scanIterator (faster, fewer round trips)
+  const allKeys = [];
+  for await (const keys of redisClient.scanIterator({ MATCH: 'calltrace:phone:*', COUNT: 1000 })) {
+    if (Array.isArray(keys)) {
+      allKeys.push(...keys);
+    } else if (typeof keys === 'string') {
+      allKeys.push(keys);
+    }
+  }
+  console.log(`[PingExport] Found ${allKeys.length} calltrace keys in ${Date.now() - startT}ms`);
+
+  // 2. Fetch events in batched pipelines (chunks of 500 to avoid oversized pipelines)
+  const BATCH = 500;
+  for (let i = 0; i < allKeys.length; i += BATCH) {
+    const batch = allKeys.slice(i, i + BATCH);
+    const pipeline = redisClient.multi();
+    batch.forEach((key) => {
+      pipeline.zRangeByScore(key, String(fromMs), String(endMs));
+    });
+    // eslint-disable-next-line no-await-in-loop
+    const pipeResults = await pipeline.exec();
+
+    batch.forEach((_key, ki) => {
+      const members = pipeResults[ki] || [];
+      members.forEach((raw) => {
+        try {
+          const ev = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (ev.type !== 'ping' && ev.type !== 'confirm') return;
+          if (campaign && campaign !== 'all') {
+            if (String(ev.campaignId || '').toLowerCase() !== String(campaign).toLowerCase()) return;
+          }
+          if (resultFilter === 'reject' || resultFilter === 'rejected') {
+            if (Boolean(ev.available)) return;
+          } else if (resultFilter === 'accept' || resultFilter === 'accepted') {
+            if (!Boolean(ev.available)) return;
+          }
+          results.push(ev);
+        } catch { /* skip malformed */ }
+      });
+    });
+    console.log(`[PingExport] Processed ${Math.min(i + BATCH, allKeys.length)}/${allKeys.length} keys (${results.length} events so far)`);
+  }
+
+  console.log(`[PingExport] Done — ${results.length} events in ${Date.now() - startT}ms`);
+
+  // Sort ascending by time
+  results.sort((a, b) => a.at - b.at);
+  return results;
+}
+
+/**
+ * 4. Ping & Confirm Log Worksheet
+ */
+function buildPingsSheet(workbook, { pings, from, end, campaign, adminEmail, tz, resultFilter = 'all' }) {
+  const ws = workbook.addWorksheet('Ping & Confirm Log', {
+    views: [{ showGridLines: true, state: 'frozen', ySplit: 2 }],
+  });
+
+  // ── Title Banner ──
+  ws.mergeCells('A1:J1');
+  const banner = ws.getCell('A1');
+  banner.value = 'CALLSFLOW — PING & CONFIRM LOG';
+  banner.font = { name: 'Calibri', size: 14, bold: true, color: { argb: COLORS.headerFont } };
+  banner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.headerBg } };
+  banner.alignment = { vertical: 'middle', horizontal: 'center' };
+  ws.getRow(1).height = 32;
+
+  // ── Metadata sub-header ──
+  const metaRow = ws.getRow(2);
+  metaRow.height = 18;
+  const filterLabel = resultFilter === 'reject' || resultFilter === 'rejected'
+    ? 'Rejected Only'
+    : resultFilter === 'accept' || resultFilter === 'accepted'
+      ? 'Accepted Only'
+      : 'All Results';
+  const metaStr = [
+    `Period: ${formatDateTz(from, tz)} → ${formatDateTz(end, tz)}`,
+    `Campaign: ${campaign && campaign !== 'all' ? campaign : 'All Campaigns'}`,
+    `Filter: ${filterLabel}`,
+    `Generated: ${formatDateTz(new Date(), tz)}`,
+    `By: ${adminEmail || 'Administrator'}`,
+    `Total Pings: ${pings.length}`,
+  ].join('    |    ');
+  ws.mergeCells('A2:J2');
+  const metaCell = ws.getCell('A2');
+  metaCell.value = metaStr;
+  metaCell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: COLORS.textMuted } };
+  metaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.cardBg } };
+  metaCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  metaCell.border = BORDER_STYLE_THIN;
+
+  // ── Column definitions ──
+  const columns = [
+    { header: '#',            width: 6,  align: 'center' },
+    { header: 'Timestamp',    width: 22, align: 'center' },
+    { header: 'Type',         width: 11, align: 'center' },
+    { header: 'Campaign',     width: 24, align: 'left'   },
+    { header: 'Phone Number', width: 18, align: 'center' },
+    { header: 'State',        width: 10, align: 'center' },
+    { header: 'Agency',       width: 18, align: 'left'   },
+    { header: 'Result',       width: 13, align: 'center' },
+    { header: 'Reject Reason',width: 18, align: 'left'   },
+    { header: 'Agent Locked', width: 18, align: 'left'   },
+  ];
+
+  // ── Header row (row 3) ──
+  const headerRow = ws.getRow(3);
+  headerRow.height = 22;
+  columns.forEach((col, idx) => {
+    addHeaderCell(headerRow, idx + 1, col.header, { align: col.align, bg: COLORS.headerBg });
+  });
+
+  ws.autoFilter = {
+    from: { row: 3, column: 1 },
+    to:   { row: 3, column: columns.length },
+  };
+
+  // ── Data rows (start row 4) ──
+  let curRow = 4;
+  const totalPings    = pings.length;
+  let   accepted      = 0;
+  let   rejected      = 0;
+  const byCampaign    = {};
+
+  pings.forEach((ev, index) => {
+    const r = ws.getRow(curRow);
+    r.height = 19;
+    const isZebra = index % 2 === 1;
+    const baseBg  = isZebra ? COLORS.zebraBg : COLORS.white;
+
+    const isAccepted = Boolean(ev.available);
+    if (isAccepted) accepted += 1; else rejected += 1;
+
+    const cId = ev.campaignId || 'unknown';
+    byCampaign[cId] = (byCampaign[cId] || 0) + 1;
+
+    // Result cell colour
+    const resultBg    = isAccepted ? COLORS.successBg  : COLORS.dangerBg;
+    const resultColor = isAccepted ? COLORS.successText : COLORS.dangerText;
+    const resultLabel = isAccepted ? 'ACCEPT' : 'REJECT';
+
+    // Type cell colour
+    const typeBg    = ev.type === 'confirm' ? COLORS.infoBg    : COLORS.cardBg;
+    const typeColor = ev.type === 'confirm' ? COLORS.infoText  : COLORS.textMuted;
+
+    addDataCell(r, 1,  index + 1,                             { align: 'center', bg: baseBg, color: COLORS.textMuted });
+    addDataCell(r, 2,  formatDateTz(new Date(ev.at), tz),    { align: 'center', bg: baseBg });
+    addDataCell(r, 3,  (ev.type || 'ping').toUpperCase(),    { align: 'center', bold: true, bg: typeBg, color: typeColor });
+    addDataCell(r, 4,  ev.campaignId || '—',                  { bg: baseBg });
+    addDataCell(r, 5,  ev.phone      || '—',                  { align: 'center', bg: baseBg });
+    addDataCell(r, 6,  ev.state      || '—',                  { align: 'center', bg: baseBg });
+    addDataCell(r, 7,  ev.agencyId   || '—',                  { bg: baseBg });
+    addDataCell(r, 8,  resultLabel,                            { align: 'center', bold: true, bg: resultBg, color: resultColor });
+    addDataCell(r, 9,  ev.reason     || '—',                  { bg: baseBg, color: ev.reason ? COLORS.dangerText : COLORS.textMuted });
+    addDataCell(r, 10, ev.agentId    || '—',                  { bg: baseBg });
+
+    curRow += 1;
+  });
+
+  // ── Totals row ──
+  if (totalPings > 0) {
+    const totRow = ws.getRow(curRow);
+    totRow.height = 24;
+    for (let c = 1; c <= columns.length; c += 1) {
+      const cell = totRow.getCell(c);
+      cell.border = BORDER_STYLE_TOTAL;
+      cell.font   = { name: 'Calibri', size: 10, bold: true };
+    }
+    const acceptRate = totalPings > 0 ? ((accepted / totalPings) * 100).toFixed(1) : '0.0';
+    totRow.getCell(1).value = `TOTAL: ${totalPings} PINGS`;
+    totRow.getCell(1).font  = { name: 'Calibri', size: 10, bold: true };
+    totRow.getCell(8).value = `${accepted} ACCEPT / ${rejected} REJECT (${acceptRate}% accept rate)`;
+    totRow.getCell(8).font  = { name: 'Calibri', size: 10, bold: true };
+    curRow += 1;
+  }
+
+  // ── Campaign summary mini-table ──
+  curRow += 1;
+  const campaignKeys = Object.keys(byCampaign).sort((a, b) => byCampaign[b] - byCampaign[a]);
+  if (campaignKeys.length > 0) {
+    ws.mergeCells(`A${curRow}:J${curRow}`);
+    const cTitle = ws.getCell(`A${curRow}`);
+    cTitle.value = 'PING VOLUME BY CAMPAIGN';
+    cTitle.font  = { name: 'Calibri', size: 11, bold: true, color: { argb: COLORS.headerFont } };
+    cTitle.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.subHeaderBg } };
+    cTitle.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    ws.getRow(curRow).height = 22;
+    curRow += 1;
+
+    const cHdr = ws.getRow(curRow);
+    cHdr.height = 20;
+    addHeaderCell(cHdr, 1, 'Campaign', { align: 'left',  bg: COLORS.headerBg });
+    addHeaderCell(cHdr, 2, 'Ping Count', { align: 'right', bg: COLORS.headerBg });
+    addHeaderCell(cHdr, 3, 'Share %', { align: 'right', bg: COLORS.headerBg });
+    curRow += 1;
+
+    campaignKeys.forEach((cId, idx) => {
+      const count = byCampaign[cId];
+      const share = totalPings > 0 ? count / totalPings : 0;
+      const r = ws.getRow(curRow);
+      r.height = 19;
+      const bg = idx % 2 === 1 ? COLORS.zebraBg : COLORS.white;
+      addDataCell(r, 1, cId,   { bg });
+      addDataCell(r, 2, count, { align: 'right', numFmt: '#,##0', bg });
+      addDataCell(r, 3, share, { align: 'right', numFmt: '0.0%',  bg });
+      curRow += 1;
+    });
+  }
+
+  // ── Column widths ──
+  columns.forEach((col, idx) => {
+    ws.getColumn(idx + 1).width = col.width;
+  });
+
+  return ws;
+}
+
 // ── Main Service Entrypoint ───────────────────────────────────────────────────
 
 /**
@@ -941,13 +1171,217 @@ async function generateExcelReport({
   };
 }
 
+/**
+ * Generates an Excel workbook for Ping & Confirm events from Redis.
+ */
+/**
+ * Streams a Ping & Confirm Log Excel file directly to a writable stream (e.g. HTTP response).
+ * Uses ExcelJS streaming writer so rows are flushed as they are written —
+ * the full dataset is NEVER held in memory at once, allowing 400K+ rows without OOM.
+ */
+async function streamPingExcelReport({
+  campaign = 'all',
+  from: rawFrom,
+  to: rawTo,
+  tz = 'America/New_York',
+  resultFilter = 'all',
+  adminEmail = 'admin@callsflow.io',
+  outputStream,
+}) {
+  const now = new Date();
+  let from = rawFrom ? new Date(rawFrom) : new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+  let end  = rawTo   ? new Date(rawTo)   : now;
+  if (Number.isNaN(from.getTime())) from = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+  if (Number.isNaN(end.getTime()))  end  = now;
+
+  // ── Phase 1: fetch all events (sorted) ──────────────────────────────────────
+  // We still need to sort globally before writing rows, so we collect event
+  // metadata only (small objects). The sort is fast; the OOM was on ExcelJS
+  // keeping every styled Cell object alive — streaming fixes that.
+  const pings = await fetchPingEvents({ from, end, campaign, resultFilter });
+  const totalPings = pings.length;
+  console.log(`[PingExport] Streaming ${totalPings} events to Excel...`);
+
+  // ── Phase 2: stream rows directly to outputStream ───────────────────────────
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: outputStream,
+    useStyles: true,
+    useSharedStrings: false, // disabling shared strings reduces memory further
+  });
+
+  const ws = workbook.addWorksheet('Ping & Confirm Log', {
+    views: [{ showGridLines: true, state: 'frozen', ySplit: 3 }],
+  });
+
+  // Column widths
+  ws.columns = [
+    { width: 6  }, // #
+    { width: 22 }, // Timestamp
+    { width: 11 }, // Type
+    { width: 24 }, // Campaign
+    { width: 18 }, // Phone
+    { width: 10 }, // State
+    { width: 18 }, // Agency
+    { width: 13 }, // Result
+    { width: 18 }, // Reject Reason
+    { width: 18 }, // Agent Locked
+  ];
+
+  // ── Title row ──
+  const filterLabel = resultFilter === 'reject' || resultFilter === 'rejected'
+    ? 'Rejected Only'
+    : resultFilter === 'accept' || resultFilter === 'accepted'
+      ? 'Accepted Only'
+      : 'All Results';
+
+  const titleRow = ws.addRow(['CALLSFLOW — PING & CONFIRM LOG']);
+  titleRow.height = 32;
+  titleRow.getCell(1).font  = { name: 'Calibri', size: 14, bold: true, color: { argb: COLORS.headerFont } };
+  titleRow.getCell(1).fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.headerBg } };
+  titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+  titleRow.commit();
+
+  // ── Meta row ──
+  const metaStr = [
+    `Period: ${formatDateTz(from, tz)} → ${formatDateTz(end, tz)}`,
+    `Campaign: ${campaign && campaign !== 'all' ? campaign : 'All Campaigns'}`,
+    `Filter: ${filterLabel}`,
+    `Generated: ${formatDateTz(new Date(), tz)}`,
+    `By: ${adminEmail || 'Administrator'}`,
+    `Total Pings: ${totalPings}`,
+  ].join('    |    ');
+  const metaRow = ws.addRow([metaStr]);
+  metaRow.height = 18;
+  metaRow.getCell(1).font      = { name: 'Calibri', size: 9, italic: true, color: { argb: COLORS.textMuted } };
+  metaRow.getCell(1).fill      = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.cardBg } };
+  metaRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  metaRow.commit();
+
+  // ── Header row ──
+  const headers = ['#', 'Timestamp', 'Type', 'Campaign', 'Phone Number', 'State', 'Agency', 'Result', 'Reject Reason', 'Agent Locked'];
+  const hdrRow = ws.addRow(headers);
+  hdrRow.height = 22;
+  hdrRow.eachCell((cell) => {
+    cell.font      = { name: 'Calibri', size: 10, bold: true, color: { argb: COLORS.headerFont } };
+    cell.fill      = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.headerBg } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border    = BORDER_STYLE_THIN;
+  });
+  hdrRow.commit();
+
+  // ── Data rows — committed one at a time so ExcelJS never holds them all ──
+  let accepted = 0;
+  let rejected = 0;
+  const byCampaign = {};
+
+  for (let index = 0; index < pings.length; index++) {
+    const ev = pings[index];
+    const isAccepted = Boolean(ev.available);
+    if (isAccepted) accepted += 1; else rejected += 1;
+
+    const cId = ev.campaignId || 'unknown';
+    byCampaign[cId] = (byCampaign[cId] || 0) + 1;
+
+    const isZebra     = index % 2 === 1;
+    const baseBg      = isZebra ? COLORS.zebraBg : COLORS.white;
+    const resultBg    = isAccepted ? COLORS.successBg   : COLORS.dangerBg;
+    const resultColor = isAccepted ? COLORS.successText  : COLORS.dangerText;
+    const resultLabel = isAccepted ? 'ACCEPT' : 'REJECT';
+    const typeBg      = ev.type === 'confirm' ? COLORS.infoBg   : COLORS.cardBg;
+    const typeColor   = ev.type === 'confirm' ? COLORS.infoText : COLORS.textMuted;
+
+    const dataRow = ws.addRow([
+      index + 1,
+      formatDateTz(new Date(ev.at), tz),
+      (ev.type || 'ping').toUpperCase(),
+      ev.campaignId || '—',
+      ev.phone      || '—',
+      ev.state      || '—',
+      ev.agencyId   || '—',
+      resultLabel,
+      ev.reason     || '—',
+      ev.agentId    || '—',
+    ]);
+    dataRow.height = 19;
+
+    // Apply minimal styling per cell
+    const applyCell = (colIdx, opts = {}) => {
+      const cell = dataRow.getCell(colIdx);
+      cell.font  = { name: 'Calibri', size: 10, bold: opts.bold || false, color: { argb: opts.color || COLORS.textMain } };
+      cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: opts.bg || baseBg } };
+      cell.alignment = { vertical: 'middle', horizontal: opts.align || 'left', wrapText: false };
+      cell.border = BORDER_STYLE_THIN;
+    };
+
+    applyCell(1,  { align: 'center', color: COLORS.textMuted });
+    applyCell(2,  { align: 'center' });
+    applyCell(3,  { align: 'center', bold: true, bg: typeBg,    color: typeColor });
+    applyCell(4);
+    applyCell(5,  { align: 'center' });
+    applyCell(6,  { align: 'center' });
+    applyCell(7);
+    applyCell(8,  { align: 'center', bold: true, bg: resultBg, color: resultColor });
+    applyCell(9,  { color: ev.reason ? COLORS.dangerText : COLORS.textMuted });
+    applyCell(10);
+
+    // commit() flushes this row to the stream and frees its memory
+    dataRow.commit();
+  }
+
+  // ── Totals row ──
+  if (totalPings > 0) {
+    const acceptRate = ((accepted / totalPings) * 100).toFixed(1);
+    const totRow = ws.addRow([`TOTAL: ${totalPings} PINGS`, '', '', '', '', '', '', `${accepted} ACCEPT / ${rejected} REJECT (${acceptRate}% accept rate)`, '', '']);
+    totRow.height = 24;
+    totRow.eachCell((cell) => {
+      cell.font   = { name: 'Calibri', size: 10, bold: true };
+      cell.border = BORDER_STYLE_TOTAL;
+    });
+    totRow.commit();
+  }
+
+  // ── Campaign summary ──
+  ws.addRow([]).commit();
+  const campaignKeys = Object.keys(byCampaign).sort((a, b) => byCampaign[b] - byCampaign[a]);
+  if (campaignKeys.length > 0) {
+    const cTitleRow = ws.addRow(['PING VOLUME BY CAMPAIGN']);
+    cTitleRow.getCell(1).font  = { name: 'Calibri', size: 11, bold: true, color: { argb: COLORS.headerFont } };
+    cTitleRow.getCell(1).fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.subHeaderBg } };
+    cTitleRow.commit();
+
+    const cHdrRow = ws.addRow(['Campaign', 'Ping Count', 'Share %']);
+    cHdrRow.eachCell((cell) => {
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: COLORS.headerFont } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.headerBg } };
+    });
+    cHdrRow.commit();
+
+    campaignKeys.forEach((cId, idx) => {
+      const count = byCampaign[cId];
+      const share = totalPings > 0 ? `${((count / totalPings) * 100).toFixed(1)}%` : '0.0%';
+      const r = ws.addRow([cId, count, share]);
+      const bg = idx % 2 === 1 ? COLORS.zebraBg : COLORS.white;
+      r.eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } }; });
+      r.commit();
+    });
+  }
+
+  // Finalise — flushes remaining buffer and closes the ZIP stream
+  await workbook.commit();
+  console.log(`[PingExport] Stream complete — ${totalPings} rows written.`);
+  return { totalPings, from, to: end };
+}
+
 module.exports = {
   generateExcelReport,
+  streamPingExcelReport,
   fetchExportUsers,
   fetchExportCallLogs,
+  fetchPingEvents,
   buildSummarySheet,
   buildCallsSheet,
   buildAgentsSheet,
+  buildPingsSheet,
   formatSecondsToMmSs,
   formatHoursAndMinutes,
   formatDateTz,

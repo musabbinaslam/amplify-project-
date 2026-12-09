@@ -406,3 +406,24 @@ export function cancelMedicareCustomBroadcast(id) {
   return apiFetch(`/api/admin/medicare-retarget/custom/broadcasts/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
 
+export async function downloadPingExcelReport(params = {}) {
+  const { blob, filename } = await apiFetchBlob('/api/admin/export/pings', {
+    method: 'POST',
+    body: params,
+  });
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const safeCampaign = params.campaign && params.campaign !== 'all'
+    ? params.campaign.replace(/[^a-zA-Z0-9_-]/g, '_')
+    : 'All_Campaigns';
+  const fallbackName = `CallsFlow_Pings_${safeCampaign}_${dateStr}.xlsx`;
+  const resolvedName = filename || fallbackName;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = resolvedName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return { filename: resolvedName };
+}

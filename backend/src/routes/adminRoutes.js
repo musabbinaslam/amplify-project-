@@ -23,6 +23,10 @@ router.post('/agents/:agentId/force-remove', adminController.forceRemoveAgent);
 // Data & Excel Report Export
 router.post('/export/excel', adminController.exportExcelReport);
 
+// Ping & Confirm Log Export (Redis-backed, last 14 days)
+router.get('/export/pings', adminController.exportPingExcelReport);
+router.post('/export/pings', adminController.exportPingExcelReport);
+
 // Manager role administration — list all users + set role/managedAgents allowlist
 router.get('/users', adminController.getAllUsers);
 router.get('/managers', adminController.listManagerTeams);

@@ -20,7 +20,7 @@ const { getDb } = require('../config/firestoreDb');
 const { mergeUserDoc, getUserDoc } = require('../services/userDataService');
 const callLogService = require('../services/callLogService');
 const { flagAgentAccount } = require('../services/agentFlagService');
-const { generateExcelReport } = require('../services/excelExportService');
+const { generateExcelReport, streamPingExcelReport } = require('../services/excelExportService');
 const { cached, invalidateNamespace, stableKey } = require('../utils/readCache');
 
 const ANALYTICS_CACHE_TTL_SEC = 30;
@@ -2182,6 +2182,29 @@ async function patchSupportRole(req, res) {
   }
 }
 
+/** Filename-safe date label for an export window, in the report timezone. */
+function exportRangeLabel(from, to, tz) {
+  const fmt = (raw) => {
+    const d = raw ? new Date(raw) : new Date();
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz || 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
+    } catch {
+      return d.toISOString().slice(0, 10);
+    }
+  };
+  const start = fmt(from);
+  const end = fmt(to);
+  if (!start && !end) return new Date().toISOString().slice(0, 10);
+  if (!start || !end || start === end) return start || end;
+  return `${start}_to_${end}`;
+}
+
 async function exportExcelReport(req, res) {
   try {
     const params = {
@@ -2209,7 +2232,7 @@ async function exportExcelReport(req, res) {
       adminEmail,
     });
 
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = exportRangeLabel(from, to, tz);
     const safeCampaign = campaign && campaign !== 'all' ? campaign.replace(/[^a-zA-Z0-9_-]/g, '_') : 'All_Campaigns';
     const filename = `CallsFlow_Export_${reportType}_${safeCampaign}_${dateStr}.xlsx`;
 
@@ -2220,6 +2243,51 @@ async function exportExcelReport(req, res) {
   } catch (err) {
     console.error('[Admin] exportExcelReport:', err);
     return res.status(500).json({ error: err.message || 'Failed to generate Excel report' });
+  }
+}
+
+async function exportPingExcelReport(req, res) {
+  try {
+    const params = {
+      ...(req.query || {}),
+      ...(req.body  || {}),
+    };
+    const campaign     = String(params.campaign || 'all');
+    const from         = params.from || null;
+    const to           = params.to   || null;
+    const tz           = String(params.tz || 'America/New_York');
+    const resultFilter = String(params.resultFilter || 'all');
+    const adminEmail   = req.user?.email || 'admin@callsflow.io';
+
+    const dateStr      = exportRangeLabel(from, to, tz);
+    const safeCampaign = campaign && campaign !== 'all'
+      ? campaign.replace(/[^a-zA-Z0-9_-]/g, '_')
+      : 'All_Campaigns';
+    const filterSuffix = resultFilter === 'reject' || resultFilter === 'rejected'
+      ? '_Rejected'
+      : resultFilter === 'accept' || resultFilter === 'accepted'
+        ? '_Accepted'
+        : '';
+    const filename = `CallsFlow_Pings_${safeCampaign}${filterSuffix}_${dateStr}.xlsx`;
+
+    // Set headers BEFORE streaming starts — cannot set them after first byte is written
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('Transfer-Encoding', 'chunked');
+
+    // streamPingExcelReport writes Excel rows directly into res as they are generated
+    await streamPingExcelReport({ campaign, from, to, tz, resultFilter, adminEmail, outputStream: res });
+
+    // res is ended automatically by workbook.commit() closing the ZIP stream
+  } catch (err) {
+    console.error('[Admin] exportPingExcelReport:', err);
+    // If headers not sent yet we can still return a JSON error
+    if (!res.headersSent) {
+      return res.status(500).json({ error: err.message || 'Failed to generate ping report' });
+    }
+    // Headers already sent (streaming started) — just destroy the socket
+    res.destroy(err);
   }
 }
 
@@ -2263,4 +2331,5 @@ module.exports = {
   refundCall: refundCallHandler,
   patchSupportRole,
   exportExcelReport,
+  exportPingExcelReport,
 };
