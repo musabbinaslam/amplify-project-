@@ -1,0 +1,11 @@
+# Local packaging only — never commit secrets, builds, or caches.
+.venv/
+.venv-build-*/
+build/
+dist/
+*.spec
+config.json
+app/_baked.py
+__pycache__/
+*.pyc
+.DS_Store

@@ -215,13 +215,10 @@ const SignupPage = () => {
     };
   }, [track, form.inviteCode]);
 
-  // Resume Google / incomplete profile onboarding instead of bouncing to /app.
+  // Resume incomplete Google/profile onboarding. Stay on the chooser when
+  // there is no track yet so "Change account type" can pick agency/join/agent.
   useEffect(() => {
     if (!token || authUser?.onboardingCompleted !== false || submitting) return undefined;
-    if (!track) {
-      navigate(`/signup/agent${location.search}`, { replace: true });
-      return undefined;
-    }
     googleFlowActive.current = true;
     setGoogle(true);
     setForm((prev) => ({
@@ -229,6 +226,7 @@ const SignupPage = () => {
       fullName: prev.fullName || authUser?.name || '',
       email: prev.email || authUser?.email || '',
     }));
+    if (!track) return undefined;
     const resumeSteps = stepsForTrack(track, { google: true });
     if (resumeSteps[0]) setStepId(resumeSteps[0]);
     return undefined;
@@ -239,8 +237,6 @@ const SignupPage = () => {
     authUser?.email,
     submitting,
     track,
-    navigate,
-    location.search,
   ]);
 
   if (
