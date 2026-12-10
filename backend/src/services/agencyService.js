@@ -3,6 +3,7 @@ const admin = require('../config/firebaseAdmin');
 const { getDb } = require('../config/firestoreDb');
 const { normalizeAgencyId, isPlatformRole } = require('../utils/tenancy');
 const agencyCampaignService = require('./agencyCampaignService');
+const { invalidateUserDoc } = require('./userDataService');
 
 const COLLECTION = 'agencies';
 const SLUG_LOCK_COLLECTION = 'agencySlugs';
@@ -376,6 +377,10 @@ async function registerAgencyApplication(uid, { name, website } = {}) {
     }, { merge: true });
   });
 
+  // registerAgencyApplication writes the user outside mergeUserDoc — drop the
+  // /me cache so the next refreshUserRole sees agency_admin + agencyId.
+  invalidateUserDoc(uid);
+
   return getAgencyById(agencyRef.id);
 }
 
@@ -571,6 +576,8 @@ async function clearRejectedMembershipForReapply(uid) {
     await releaseInviteCodeLock(retiredInviteCode);
   }
 
+  invalidateUserDoc(uid);
+
   return { ok: true };
 }
 
@@ -618,6 +625,8 @@ async function claimInviteCode(uid, code) {
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });
+
+  invalidateUserDoc(uid);
 
   return {
     uid: String(uid),
