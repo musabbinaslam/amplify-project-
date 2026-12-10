@@ -4,7 +4,7 @@ export const TRACK_CARDS = [
   {
     id: 'agent',
     title: "I'm an independent agent",
-    description: 'Take live, exclusive inbound calls in your selected verticals.',
+    description: 'Take live, exclusive inbound calls routed to your license map.',
     points: ['Calls in your browser', 'Priced up front'],
   },
   {
@@ -55,7 +55,7 @@ export const STEP_COPY = {
   profile: {
     title: 'Complete your profile',
     highlight: 'profile',
-    subtitle: 'A few details so we can route the right calls to you.',
+    subtitle: 'A few details about you and your book.',
   },
   terms: {
     title: 'Almost done',
@@ -103,7 +103,6 @@ export const VERTICALS = [
   'Spanish Final Expense',
   'ACA',
   'Medicare',
-  'Leads',
 ];
 
 /** DOM ids for focusing the first invalid field. */
