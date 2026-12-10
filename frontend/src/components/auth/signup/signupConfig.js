@@ -3,13 +3,13 @@ export const TRACK_IDS = ['agent', 'agency', 'join'];
 export const TRACK_CARDS = [
   {
     id: 'agent',
-    title: "I'm an agent",
-    description: 'Take live, exclusive inbound calls in your verticals.',
+    title: "I'm an independent agent",
+    description: 'Take live, exclusive inbound calls in your selected verticals.',
     points: ['Calls in your browser', 'Priced up front'],
   },
   {
     id: 'agency',
-    title: 'Create an agency',
+    title: 'I have more than 5 Agents (Agency)',
     description: 'Apply as an agency admin, then invite and manage your agents.',
     points: ['Team dashboard', 'Invite links'],
   },
