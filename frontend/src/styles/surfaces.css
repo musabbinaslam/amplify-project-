@@ -11,7 +11,7 @@
   transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
-/* Light-mode top sheen — subtle; must not flatten cards into solid white */
+/* Light-mode top sheen — keep faint so type and borders stay readable */
 [data-theme="light"] .glass::before {
   content: '';
   position: absolute;
@@ -21,14 +21,14 @@
   z-index: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.04) 38%,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.02) 34%,
     transparent 100%
   );
 }
 
 [data-theme="light"] .glass:hover {
-  border-color: color-mix(in srgb, var(--brand-text) 18%, var(--glass-border));
+  border-color: color-mix(in srgb, var(--brand-text) 28%, var(--glass-border));
 }
 
 .glass:hover {

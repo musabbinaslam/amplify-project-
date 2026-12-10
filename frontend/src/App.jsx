@@ -343,7 +343,13 @@ const AnimatedRoutes = () => {
         <Route path="/signup" element={
           <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
         } />
+        <Route path="/signup/agent" element={
+          <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
+        } />
         <Route path="/signup/agency" element={
+          <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
+        } />
+        <Route path="/signup/join" element={
           <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
         } />
         <Route path="/login" element={

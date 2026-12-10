@@ -154,50 +154,52 @@
   --tilt-glare-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ── Light Theme ── */
+/* ── Light Theme ──
+   Tuned for readable contrast on pale surfaces: darker secondary type,
+   stronger hairlines, and more opaque glass so cards don't wash out. */
 [data-theme="light"] {
-  --surface: #f0f0f2;
-  --surface-container-low: #e8e8eb;
-  --surface-container: #dedee2;
-  --surface-container-high: #d4d4d9;
-  --surface-container-highest: #c8c8ce;
+  --surface: #e8e8ec;
+  --surface-container-low: #f3f3f6;
+  --surface-container: #ffffff;
+  --surface-container-high: #f0f0f3;
+  --surface-container-highest: #e4e4e9;
 
   --accent-green: #18a818;
-  --accent-green-dim: rgba(24, 168, 24, 0.12);
-  --accent-green-glow: rgba(24, 168, 24, 0.25);
+  --accent-green-dim: rgba(24, 168, 24, 0.14);
+  --accent-green-glow: rgba(24, 168, 24, 0.28);
 
   --brand: #18a818;
-  --brand-dim: rgba(24, 168, 24, 0.12);
-  --brand-glow: rgba(24, 168, 24, 0.25);
+  --brand-dim: rgba(24, 168, 24, 0.14);
+  --brand-glow: rgba(24, 168, 24, 0.28);
 
   /* Light-mode role token fallbacks (runtime derivation overrides these). */
   --brand-solid: #13881a;
   --brand-on: #ffffff;
-  --brand-text: #0f7a16;
+  --brand-text: #0c6b14;
 
-  --accent-cyan: #0099ad;
-  --accent-blue: #0099ad;
-  --accent-red: #d94a2b;
-  --accent-yellow: #c49a00;
+  --accent-cyan: #007a8c;
+  --accent-blue: #007a8c;
+  --accent-red: #c43d22;
+  --accent-yellow: #9a7a00;
 
-  --text-primary: #111111;
-  --text-secondary: #555555;
-  --text-tertiary: #6a6a6a;
+  --text-primary: #0d0d0d;
+  --text-secondary: #3a3a3a;
+  --text-tertiary: #525252;
 
-  --border: rgba(0, 0, 0, 0.08);
+  --border: rgba(0, 0, 0, 0.14);
   --border-focus: var(--brand-text);
 
-  /* Mirror dark glass translucency — frosted, not opaque white boxes */
-  --glass-bg: color-mix(in srgb, var(--surface-container-low) 54%, transparent);
-  --glass-bg-hover: color-mix(in srgb, var(--surface-container) 68%, transparent);
-  --glass-border: color-mix(in srgb, #000000 8%, transparent);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --glass-edge: 0 1px 0 rgba(0, 0, 0, 0.07);
+  /* Solid enough to read; still lightly frosted over the ambient wash */
+  --glass-bg: color-mix(in srgb, #ffffff 88%, transparent);
+  --glass-bg-hover: color-mix(in srgb, #ffffff 94%, transparent);
+  --glass-border: color-mix(in srgb, #000000 16%, transparent);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-edge: 0 1px 0 rgba(0, 0, 0, 0.08), 0 18px 48px -28px rgba(0, 0, 0, 0.28);
 
   --bg-primary: var(--surface);
   --bg-secondary: var(--surface-container-low);
   --bg-card: var(--surface-container);
 
-  --shimmer-base: rgba(0, 0, 0, 0.45);
+  --shimmer-base: rgba(0, 0, 0, 0.5);
   --shimmer-highlight: #000000;
 }
