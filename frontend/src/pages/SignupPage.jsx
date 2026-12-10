@@ -102,6 +102,7 @@ const SignupPage = () => {
   const googleLogin = useAuthStore((s) => s.googleLogin);
   const saveGoogleOnboarding = useAuthStore((s) => s.saveGoogleOnboarding);
   const refreshUserRole = useAuthStore((s) => s.refreshUserRole);
+  const setUserField = useAuthStore((s) => s.setUserField);
 
   const [searchParams] = useSearchParams();
   const [refCode] = useState(() => searchParams.get('ref')?.trim().toUpperCase() || '');
@@ -323,18 +324,35 @@ const SignupPage = () => {
     }
     if (track === 'join') {
       const code = String(form.inviteCode || '').trim().toUpperCase();
-      await claimAgencyInvite(code);
+      const joined = await claimAgencyInvite(code);
       await refreshUserRole();
+      // Re-apply after refresh so a stale /me cache cannot wipe membership.
+      if (joined?.agencyId) {
+        const membershipRole = joined.role || joined.membershipRole || 'agency_agent';
+        setUserField('agencyId', joined.agencyId);
+        setUserField('agencyRole', membershipRole);
+        setUserField('role', membershipRole);
+        setUserField('agencyStatus', 'active');
+        if (joined.agencyName) setUserField('agencyName', joined.agencyName);
+      }
       toast.success(invitePreview?.name
         ? `Joined ${invitePreview.name}`
         : 'Joined agency');
     }
     if (track === 'agency') {
-      await registerAgencyApplication({
+      const { agency } = await registerAgencyApplication({
         name: String(form.agencyName || '').trim(),
         website: String(form.agencyWebsite || '').trim() || undefined,
       });
       await refreshUserRole();
+      // Re-apply after refresh so a stale /me cache cannot wipe gate fields.
+      if (agency?.id) {
+        setUserField('agencyId', agency.id);
+        setUserField('agencyRole', 'agency_admin');
+        setUserField('role', 'agency_admin');
+        setUserField('agencyStatus', agency.status || 'pending');
+        if (agency.name) setUserField('agencyName', agency.name);
+      }
       toast.success('Agency application submitted — awaiting approval');
     }
   };
@@ -555,7 +573,14 @@ const SignupPage = () => {
       <AuthShell fitKey="verification">
         {renderEyebrow('Verification')}
         {renderHeading('Secure your account', 'Complete a quick identity check to finalize your setup.')}
-        <PersonaVerificationBlocker onComplete={() => navigate('/app')} />
+        <PersonaVerificationBlocker
+          onComplete={async () => {
+            try {
+              await refreshUserRole();
+            } catch { /* best-effort; navigate anyway */ }
+            navigate('/app');
+          }}
+        />
       </AuthShell>
     );
   }
