@@ -948,6 +948,15 @@ const TakeCallsPage = () => {
     return pausedMap;
   }, [liveCampaigns]);
 
+  const isAcaTransferEnabled = useMemo(() => {
+    if (!activeCampaign) return false;
+    const match = liveCampaigns.find((row) => row?.id === activeCampaign);
+    if (match && typeof match.acaTransferEnabled === 'boolean') {
+      return match.acaTransferEnabled;
+    }
+    return activeCampaign === 'aca_transfers';
+  }, [liveCampaigns, activeCampaign]);
+
   const refreshRecentLogs = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: queryKeys.callLogs(recentLogsParams) });
   }, [queryClient, recentLogsParams]);
@@ -1158,7 +1167,7 @@ const TakeCallsPage = () => {
         </motion.div>
 
         <motion.div className={classes.liveWorkspace} variants={presets.child}>
-          {callState === 'active' && activeCampaign === 'aca_transfers' && (
+          {callState === 'active' && isAcaTransferEnabled && (
             <AcaTransferPanel />
           )}
           <div className={`glass ${classes.liveHistoryCol}`}>

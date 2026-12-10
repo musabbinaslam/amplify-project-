@@ -36,6 +36,9 @@ function getCampaigns(campaignControls = null) {
     price: cfg.price,
     allowRefunds: cfg.allowRefunds,
     isRaw: cfg.isRaw === true,
+    acaTransferEnabled: typeof cfg.acaTransferEnabled === 'boolean'
+      ? cfg.acaTransferEnabled
+      : id === 'aca_transfers',
     paused: Boolean(pausedMap[id]?.paused),
     pauseReason: pausedMap[id]?.reason || '',
   }));
@@ -51,7 +54,7 @@ const upsertCampaign = async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
-    const { id, label, buffer, price, allowRefunds, isRaw } = req.body || {};
+    const { id, label, buffer, price, allowRefunds, isRaw, acaTransferEnabled } = req.body || {};
 
     // ── Validation ────────────────────────────────────────────────────────────
     if (!id || typeof id !== 'string' || !/^[a-z0-9_]+$/.test(id.trim())) {
@@ -69,10 +72,13 @@ const upsertCampaign = async (req, res) => {
       return res.status(400).json({ error: 'Price must be a non-negative number.' });
     }
 
+    const campaignId = id.trim().toLowerCase();
     const allowRefundsBool = typeof allowRefunds === 'boolean' ? allowRefunds : true;
     const isRawBool = typeof isRaw === 'boolean' ? isRaw : false;
+    const acaTransferEnabledBool = typeof acaTransferEnabled === 'boolean'
+      ? acaTransferEnabled
+      : campaignId === 'aca_transfers';
 
-    const campaignId = id.trim().toLowerCase();
     const isNew = !Object.prototype.hasOwnProperty.call(CAMPAIGN_CONFIG, campaignId);
 
     const ref = db.collection('system').doc('pricing');
@@ -85,6 +91,7 @@ const upsertCampaign = async (req, res) => {
             price: priceNum,
             allowRefunds: allowRefundsBool,
             isRaw: isRawBool,
+            acaTransferEnabled: acaTransferEnabledBool,
           },
         },
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -94,7 +101,7 @@ const upsertCampaign = async (req, res) => {
     );
 
     console.log(`[Admin] Campaign "${campaignId}" ${isNew ? 'created' : 'updated'} by ${req.user?.uid}`);
-    res.json({ success: true, isNew, campaign: { id: campaignId, label: label.trim(), buffer: bufferNum, price: priceNum, allowRefunds: allowRefundsBool, isRaw: isRawBool } });
+    res.json({ success: true, isNew, campaign: { id: campaignId, label: label.trim(), buffer: bufferNum, price: priceNum, allowRefunds: allowRefundsBool, isRaw: isRawBool, acaTransferEnabled: acaTransferEnabledBool } });
   } catch (err) {
     console.error('[Admin] upsertCampaign error:', err.message);
     res.status(500).json({ error: 'Failed to save campaign' });

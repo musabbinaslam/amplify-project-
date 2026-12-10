@@ -17,6 +17,7 @@ const socketRegistry = require('../sockets/socketRegistry');
 const { normalizeAgencyId, isAgencyAdminRole } = require('../utils/tenancy');
 const integrationService = require('../services/integrationService');
 const callTrace = require('../services/callTraceService');
+const { isAcaTransferCampaign } = require('../config/pricing');
 
 /** Absolute URL for Twilio webhooks (relative URLs break statusCallback on some hosts). */
 function voiceWebhookUrl(req, pathWithQuery) {
@@ -221,7 +222,7 @@ exports.handleIncomingCall = async (req, res) => {
             });
             const recordingCallbackUrl = voiceWebhookUrl(req, `/api/voice/recording-complete?${recordingQs.toString()}`);
 
-            if (campaign === 'aca_transfers') {
+            if (isAcaTransferCampaign(campaign)) {
                 // ── ACA Transfers: Conference-From-Start Routing ──
                 const confName = `aca_conf_${parentCallSid}`;
 
@@ -426,7 +427,7 @@ exports.handleDialStatus = async (req, res) => {
                         callSid: customerSid || active.callSid,
                         detail: String(event || callStatus || 'completed'),
                     });
-                    if (customerSid && customerSid !== callSid && campaign === 'aca_transfers') {
+                    if (customerSid && customerSid !== callSid && isAcaTransferCampaign(campaign)) {
                         console.log(`[Twilio] Auto-killing ACA customer call ${customerSid} after agent disconnect.`);
                         await twilioClientObj.calls(customerSid).update({ status: 'completed' })
                             .then(() => console.log(`[Twilio] ✅ ACA customer call ${customerSid} terminated.`))
@@ -581,7 +582,7 @@ exports.handleCallCompleted = async (req, res) => {
             let finalRecordingUrl = RecordingUrl || null;
 
             // Wait slightly and attempt to fetch the conference recording if it's missing (for ACA transfers)
-            if (!finalRecordingUrl && effectiveDuration > 0 && effectiveCampaign === 'aca_transfers') {
+            if (!finalRecordingUrl && effectiveDuration > 0 && isAcaTransferCampaign(effectiveCampaign)) {
                 setTimeout(async () => {
                     try {
                         const recordings = await twilioClientObj.recordings.list({ callSid: CallSid, limit: 1 });

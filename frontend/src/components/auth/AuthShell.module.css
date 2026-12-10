@@ -1,7 +1,8 @@
 .authAmbient {
   --edge-light: rgba(255, 255, 255, 0.5);
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 :global([data-theme='light']) .authAmbient {
@@ -18,13 +19,18 @@
 
 .page {
   --auth-grid-line: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --auth-bar: clamp(64px, 11vh, 84px);
+  --auth-top: calc(var(--auth-bar) + clamp(4px, 1.5vh, 12px));
+  --auth-bottom: clamp(20px, 5vh, 48px);
+  --auth-copy: 170px;
   position: relative;
   z-index: 1;
   isolation: isolate;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: 96px 48px 48px;
-  overflow-x: clip;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: var(--auth-top) 48px var(--auth-bottom);
+  overflow: hidden;
 }
 
 .gridOverlay {
@@ -45,7 +51,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 84px;
+  height: var(--auth-bar);
   padding: 0 32px;
   display: flex;
   align-items: center;
@@ -116,6 +122,23 @@
   background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
+:global([data-theme='light']) .themeToggle {
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  background: color-mix(in srgb, #ffffff 70%, transparent);
+}
+
+:global([data-theme='light']) .backLink {
+  color: var(--text-secondary);
+}
+
+:global([data-theme='light']) .showcaseCopy {
+  color: var(--text-primary);
+}
+
+:global([data-theme='light']) .showcaseCopy ul {
+  color: var(--text-secondary);
+}
+
 .backLink:focus-visible,
 .themeToggle:focus-visible,
 .logo:focus-visible {
@@ -131,23 +154,26 @@
   max-width: 1280px;
   margin: 0 auto;
   display: grid;
+  flex: 1;
+  min-height: 0;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 56px;
   align-items: start;
 }
 
 .showcase {
-  position: sticky;
-  top: 96px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: clamp(16px, 3vh, 28px);
   min-width: 0;
   padding-top: 8px;
 }
 
+/* Width follows the viewport height so the whole showcase fits on screen (preview is 1 : 0.9). */
 .preview {
-  max-width: 600px;
+  max-width: min(600px, calc((100vh - var(--auth-top) - var(--auth-bottom) - var(--auth-copy)) / 0.9));
+  max-width: min(600px, calc((100dvh - var(--auth-top) - var(--auth-bottom) - var(--auth-copy)) / 0.9));
 }
 
 .showcaseCopy {
@@ -192,7 +218,10 @@
   max-width: 500px;
   justify-self: center;
   min-width: 0;
-  padding: 40px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 32px;
   box-shadow: var(--glass-highlight), var(--glass-edge), 0 30px 80px -40px rgba(0, 0, 0, 0.6);
 }
@@ -218,6 +247,21 @@
   z-index: 1;
 }
 
+/* The page never scrolls and the card fits by scaling (useFitToHeight); scrolling is a last resort. */
+.panelScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(22px, 4.2vh, 40px) 40px;
+}
+
+.panelScroll[data-overflow='true'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent;
+}
+
 .brand {
   display: flex;
   flex-direction: column;
@@ -234,9 +278,19 @@
   }
 }
 
+@media (min-width: 1024px) and (max-height: 700px) {
+  .page {
+    --auth-copy: 0px;
+  }
+
+  .showcaseCopy {
+    display: none;
+  }
+}
+
 @media (max-width: 1023px) {
   .page {
-    padding: 96px 16px 40px;
+    padding: var(--auth-top) 16px 16px;
   }
 
   .split {
@@ -247,8 +301,8 @@
     display: none;
   }
 
-  .formPanel {
-    padding: 28px 22px 32px;
+  .panelScroll {
+    padding: clamp(20px, 3.6vh, 28px) 22px;
   }
 }
 

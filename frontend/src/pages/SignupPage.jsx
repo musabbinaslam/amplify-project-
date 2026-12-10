@@ -2,17 +2,16 @@ import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, Navigate, Link, useSearchParams, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import useAuthStore from '../store/authStore';
 import AuthShell from '../components/auth/AuthShell';
-import SlidingTabs from '../components/ui/SlidingTabs';
 import {
-  COUNTRY_DIAL_CODES,
   DEFAULT_PHONE_COUNTRY,
   buildInternationalPhone,
 } from '../constants/countryDialCodes';
 import classes from './SignupPage.module.css';
+import flow from '../components/auth/signup/SignupFlow.module.css';
 import { referralService } from '../services/referralService';
 import {
   resolveAgencyInvite,
@@ -22,36 +21,26 @@ import {
 import { AGENCY_POST_AUTH_RETRY_KEY } from '../utils/agencyGate';
 import { initMetaPixelOnSignupPage, trackSignupComplete } from '../services/metaPixel';
 import PersonaVerificationBlocker from '../components/auth/PersonaVerificationBlocker';
+import TrackChooser from '../components/auth/signup/TrackChooser';
+import SignupProgress from '../components/auth/signup/SignupProgress';
+import AccountStep from '../components/auth/signup/AccountStep';
+import ProfileStep from '../components/auth/signup/ProfileStep';
+import AgencyStep from '../components/auth/signup/AgencyStep';
+import InviteStep from '../components/auth/signup/InviteStep';
+import TermsStep from '../components/auth/signup/TermsStep';
+import {
+  CHOOSER_COPY,
+  FIELD_IDS,
+  FIREBASE_FIELD_ERRORS,
+  STEP_COPY,
+  TRACK_LABEL,
+  stepsForTrack,
+  trackFromPath,
+  validateStep,
+} from '../components/auth/signup/signupConfig';
 import { EASE_SMOOTH } from '../motion/appMotion';
 
-import { TOS_VERSION, TOS_HEADER, TOS_TEXT } from '../utils/legalText';
-
-const TRACKS = [
-  { id: 'agent', label: 'Agent' },
-  { id: 'join', label: 'Join agency' },
-  { id: 'agency', label: 'Start agency' },
-];
-
-const BRAND_BY_TRACK = {
-  agent: {
-    eyebrow: 'Join CallsFlow',
-    title: 'Create your agent account',
-    highlight: 'agent',
-    subtitle: 'Sign up to receive qualified inbound calls in your verticals.',
-  },
-  join: {
-    eyebrow: 'Agency agents',
-    title: 'Join your agency',
-    highlight: 'agency',
-    subtitle: 'Use the invite code or link from your agency admin to get assigned automatically.',
-  },
-  agency: {
-    eyebrow: 'Agency partners',
-    title: 'Start your agency',
-    highlight: 'agency',
-    subtitle: 'Apply as an agency admin. We review applications before you can invite agents.',
-  },
-};
+import { TOS_VERSION, TOS_TEXT } from '../utils/legalText';
 
 function highlightTitle(title, highlight) {
   if (!highlight || !title.toLowerCase().includes(highlight.toLowerCase())) {
@@ -88,32 +77,6 @@ const TosModal = ({ onAccept, onDecline }) =>
     document.body,
   );
 
-const SPENDING_OPTIONS = [
-  'Less than $500',
-  '$500 - $1,000',
-  '$1,000 - $2,500',
-  '$2,500 - $5,000',
-  '$5,000+',
-  'Not currently spending',
-];
-
-const HEAR_ABOUT_OPTIONS = [
-  'Google Search',
-  'Facebook / Instagram',
-  'YouTube',
-  'Referral',
-  'Discord',
-  'Other',
-];
-
-const VERTICALS = [
-  'Final Expense',
-  'Spanish Final Expense',
-  'ACA',
-  'Medicare',
-  'Leads',
-];
-
 const FIREBASE_ERROR_MAP = {
   'auth/email-already-in-use': 'An account with this email already exists. Try signing in instead.',
   'auth/weak-password': 'Password must be at least 6 characters',
@@ -134,12 +97,11 @@ const SignupPage = () => {
   const location = useLocation();
   const reduceMotion = useReducedMotion();
   const token = useAuthStore((s) => s.token);
-  const user = useAuthStore((s) => s.user);
+  const authUser = useAuthStore((s) => s.user);
   const signup = useAuthStore((s) => s.signup);
   const googleLogin = useAuthStore((s) => s.googleLogin);
   const saveGoogleOnboarding = useAuthStore((s) => s.saveGoogleOnboarding);
   const refreshUserRole = useAuthStore((s) => s.refreshUserRole);
-  const logout = useAuthStore((s) => s.logout);
 
   const [searchParams] = useSearchParams();
   const [refCode] = useState(() => searchParams.get('ref')?.trim().toUpperCase() || '');
@@ -147,13 +109,18 @@ const SignupPage = () => {
     () => searchParams.get('agency')?.trim().toUpperCase() || '',
     [searchParams],
   );
-  const forceAgencyTrack = location.pathname.startsWith('/signup/agency');
-  const trackLocked = Boolean(agencyParam) || forceAgencyTrack;
+  const track = trackFromPath(location.pathname);
 
-  const initialTrack = forceAgencyTrack ? 'agency' : agencyParam ? 'join' : 'agent';
+  // Invite and referral links land on /signup; send them straight to their path once.
+  const [entryRedirect] = useState(() => {
+    if (agencyParam && track !== 'join') return `/signup/join${location.search}`;
+    if (!track && refCode) return `/signup/agent${location.search}`;
+    return '';
+  });
+  const entryRedirectDone = useRef(false);
 
-  const [step, setStep] = useState('credentials');
-  const [track, setTrack] = useState(initialTrack);
+  const [phase, setPhase] = useState('form');
+  const [google, setGoogle] = useState(false);
   const googleFlowActive = useRef(false);
 
   const [form, setForm] = useState({
@@ -173,52 +140,61 @@ const SignupPage = () => {
   });
 
   const [submitting, setSubmitting] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTosModal, setShowTosModal] = useState(false);
   const [invitePreview, setInvitePreview] = useState(null);
   const [invitePreviewError, setInvitePreviewError] = useState('');
+  const [inviteChecking, setInviteChecking] = useState(false);
+
+  const [stepId, setStepId] = useState(null);
+  const [direction, setDirection] = useState(1);
+  const [errors, setErrors] = useState({});
+  const pendingFocus = useRef('');
+
+  const steps = useMemo(() => (track ? stepsForTrack(track, { google }) : []), [track, google]);
+  const currentStep = steps.includes(stepId) ? stepId : steps[0];
+  const stepIndex = steps.indexOf(currentStep);
+  const isLastStep = stepIndex === steps.length - 1;
 
   useEffect(() => {
     initMetaPixelOnSignupPage();
   }, []);
 
-  // Resume onboarding automatically if user authenticated earlier (e.g. Google Step 1)
-  // and returned before completing their profile.
   useEffect(() => {
-    if (token && user?.onboardingCompleted === false && step === 'credentials' && !submitting) {
-      setForm((prev) => ({
-        ...prev,
-        fullName: prev.fullName || user.name || '',
-        email: prev.email || user.email || '',
-      }));
-      setStep('onboarding');
+    if (entryRedirect && !entryRedirectDone.current) {
+      entryRedirectDone.current = true;
+      navigate(entryRedirect, { replace: true });
     }
-  }, [token, user?.onboardingCompleted, user?.name, user?.email, step, submitting]);
+  }, [entryRedirect, navigate]);
 
   useEffect(() => {
     if (agencyParam) {
-      setTrack('join');
       setForm((prev) => ({ ...prev, inviteCode: agencyParam }));
-    } else if (forceAgencyTrack) {
-      setTrack('agency');
     }
-  }, [agencyParam, forceAgencyTrack]);
+  }, [agencyParam]);
+
+  useEffect(() => {
+    setStepId(null);
+    setErrors({});
+    setDirection(1);
+  }, [track]);
 
   useEffect(() => {
     if (track !== 'join') {
       setInvitePreview(null);
       setInvitePreviewError('');
+      setInviteChecking(false);
       return undefined;
     }
     const code = String(form.inviteCode || '').trim().toUpperCase();
     if (code.length < 8) {
       setInvitePreview(null);
       setInvitePreviewError('');
+      setInviteChecking(false);
       return undefined;
     }
     let cancelled = false;
+    setInviteChecking(true);
     const timer = window.setTimeout(async () => {
       try {
         const out = await resolveAgencyInvite(code);
@@ -229,6 +205,8 @@ const SignupPage = () => {
         if (cancelled) return;
         setInvitePreview(null);
         setInvitePreviewError(err?.message || 'Invalid invite code');
+      } finally {
+        if (!cancelled) setInviteChecking(false);
       }
     }, 350);
     return () => {
@@ -237,54 +215,102 @@ const SignupPage = () => {
     };
   }, [track, form.inviteCode]);
 
-  const formStagger = reduceMotion
-    ? { visible: { transition: { staggerChildren: 0 } } }
-    : { visible: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
-
-  const fieldMotion = reduceMotion
-    ? { hidden: { opacity: 1, y: 0 }, visible: { opacity: 1, y: 0 } }
-    : {
-        hidden: { opacity: 0, y: 10 },
-        visible: {
-          opacity: 1,
-          y: 0,
-          transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
-        },
-      };
+  // Resume incomplete Google/profile onboarding. Stay on the chooser when
+  // there is no track yet so "Change account type" can pick agency/join/agent.
+  useEffect(() => {
+    if (!token || authUser?.onboardingCompleted !== false || submitting) return undefined;
+    googleFlowActive.current = true;
+    setGoogle(true);
+    setForm((prev) => ({
+      ...prev,
+      fullName: prev.fullName || authUser?.name || '',
+      email: prev.email || authUser?.email || '',
+    }));
+    if (!track) return undefined;
+    const resumeSteps = stepsForTrack(track, { google: true });
+    if (resumeSteps[0]) setStepId(resumeSteps[0]);
+    return undefined;
+  }, [
+    token,
+    authUser?.onboardingCompleted,
+    authUser?.name,
+    authUser?.email,
+    submitting,
+    track,
+  ]);
 
   if (
     token
-    && user?.onboardingCompleted !== false
-    && step === 'credentials'
+    && phase === 'form'
     && !googleFlowActive.current
     && !submitting
+    && authUser?.onboardingCompleted !== false
   ) {
     return <Navigate to="/app" replace />;
   }
 
-  const update = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
+  if (entryRedirect && !entryRedirectDone.current) {
+    return null;
+  }
 
-  const validateOnboarding = () => {
-    const digits = form.phone.replace(/\D/g, '');
-    if (!digits || digits.length < 10) {
-      toast.error('Enter a valid phone number (at least 10 digits)');
-      return false;
-    }
-    if (!form.weeklySpend) { toast.error('Select your weekly lead spend'); return false; }
-    if (!form.usedInbound) { toast.error('Select whether you have used inbound calls'); return false; }
-    if (!form.verticals) { toast.error('Select a vertical'); return false; }
-    if (!form.hearAbout) { toast.error('Select how you heard about us'); return false; }
-    if (track === 'join') {
-      const code = String(form.inviteCode || '').trim().toUpperCase();
-      if (!code) { toast.error('Enter your agency invite code'); return false; }
-      if (invitePreviewError) { toast.error(invitePreviewError); return false; }
-    }
-    if (track === 'agency' && !String(form.agencyName || '').trim()) {
-      toast.error('Enter your agency name');
-      return false;
-    }
-    return true;
+  const clearError = (field) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
+
+  const update = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    clearError(field);
+  };
+
+  const inviteCodeTyped = String(form.inviteCode || '').trim();
+  const validationContext = {
+    inviteName: invitePreview?.name || '',
+    inviteChecking,
+    inviteError: inviteCodeTyped && inviteCodeTyped.length < 8
+      ? 'Enter the full invite code (AGENCY-XXXXXX)'
+      : invitePreviewError,
+    termsAccepted,
+  };
+
+  const focusField = (field) => {
+    const id = FIELD_IDS[field];
+    if (!id) return;
+    window.requestAnimationFrame(() => document.getElementById(id)?.focus());
+  };
+
+  const goToStep = (target, dir, nextErrors = {}) => {
+    setDirection(dir);
+    setErrors(nextErrors);
+    const firstField = Object.keys(nextErrors)[0];
+    if (target === currentStep) {
+      if (firstField) focusField(firstField);
+      return;
+    }
+    pendingFocus.current = firstField || '';
+    setStepId(target);
+  };
+
+  const searchWithout = (key) => {
+    const params = new URLSearchParams(location.search);
+    params.delete(key);
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  };
+
+  const selectTrack = (id) => {
+    navigate(`/signup/${id}${id === 'join' ? location.search : searchWithout('agency')}`);
+  };
+
+  const toChooser = () => {
+    navigate(`/signup${searchWithout('agency')}`);
+  };
+
+  const buildPhone = () => buildInternationalPhone(form.phoneCountry, form.phone);
 
   const finishPostAuth = async () => {
     if (refCode && (track === 'agent' || track === 'join')) {
@@ -313,57 +339,76 @@ const SignupPage = () => {
     }
   };
 
-  const handleEmailSubmit = async (e) => {
-    e.preventDefault();
-    const trimmedName = form.fullName.trim();
-    const trimmedEmail = form.email.trim();
-    if (!trimmedName) return toast.error('Full name is required');
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
-      return toast.error('Enter a valid email address');
-    if (!validateOnboarding()) return;
-    if (form.password.length < 6) return toast.error('Password must be at least 6 characters');
-    if (form.password !== form.confirmPassword) return toast.error('Passwords do not match');
-    if (!termsAccepted) {
-      toast.error('You must accept the Terms of Service to continue');
-      setShowTosModal(true);
-      return;
+  const runPostAuth = async () => {
+    try {
+      await finishPostAuth();
+      try { sessionStorage.removeItem(AGENCY_POST_AUTH_RETRY_KEY); } catch { /* ignore */ }
+    } catch (postErr) {
+      try {
+        sessionStorage.setItem(AGENCY_POST_AUTH_RETRY_KEY, JSON.stringify({
+          track,
+          inviteCode: String(form.inviteCode || '').trim().toUpperCase(),
+          agencyName: String(form.agencyName || '').trim(),
+          agencyWebsite: String(form.agencyWebsite || '').trim(),
+          at: Date.now(),
+        }));
+      } catch { /* ignore */ }
+      toast.error(postErr?.message || 'Account created, but agency step failed — you can retry from Profile');
     }
+  };
 
+  const submitEmailSignup = async () => {
     setSubmitting(true);
     try {
       await signup({
         ...form,
-        fullName: trimmedName,
-        email: trimmedEmail,
-        phone: buildInternationalPhone(form.phoneCountry, form.phone),
+        phone: buildPhone(),
         tosAccepted: true,
         tosVersion: TOS_VERSION,
         tosAcceptedAt: new Date().toISOString(),
       });
       await trackSignupComplete({
-        email: trimmedEmail,
-        phone: buildInternationalPhone(form.phoneCountry, form.phone),
-        fullName: trimmedName,
+        email: form.email,
+        phone: buildPhone(),
+        fullName: form.fullName,
       });
-      try {
-        await finishPostAuth();
-        try { sessionStorage.removeItem(AGENCY_POST_AUTH_RETRY_KEY); } catch { /* ignore */ }
-      } catch (postErr) {
-        try {
-          sessionStorage.setItem(AGENCY_POST_AUTH_RETRY_KEY, JSON.stringify({
-            track,
-            inviteCode: String(form.inviteCode || '').trim().toUpperCase(),
-            agencyName: String(form.agencyName || '').trim(),
-            agencyWebsite: String(form.agencyWebsite || '').trim(),
-            at: Date.now(),
-          }));
-        } catch { /* ignore */ }
-        toast.error(postErr?.message || 'Account created, but agency step failed — you can retry from Profile');
-      }
+      await runPostAuth();
       toast.success('Account created!');
-      setStep('verification');
+      setPhase('verification');
     } catch (err) {
+      const fieldError = FIREBASE_FIELD_ERRORS[err?.code];
+      if (fieldError) {
+        const [field, message] = fieldError;
+        goToStep('account', -1, { [field]: message });
+      }
       toast.error(getFirebaseErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitGoogleOnboarding = async () => {
+    setSubmitting(true);
+    try {
+      await saveGoogleOnboarding({
+        ...form,
+        phone: buildPhone(),
+        tosAccepted: true,
+        tosVersion: TOS_VERSION,
+        tosAcceptedAt: new Date().toISOString(),
+      });
+      const signedInUser = useAuthStore.getState().user;
+      await trackSignupComplete({
+        email: signedInUser?.email || '',
+        phone: buildPhone(),
+        fullName: form.fullName || signedInUser?.name || '',
+      });
+      await runPostAuth();
+      toast.success('Account created!');
+      googleFlowActive.current = false;
+      setPhase('verification');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to save profile');
     } finally {
       setSubmitting(false);
     }
@@ -374,14 +419,17 @@ const SignupPage = () => {
     setSubmitting(true);
     googleFlowActive.current = true;
     try {
-      const { needsOnboarding, user: gUser } = await googleLogin();
+      const { needsOnboarding, user } = await googleLogin();
       if (needsOnboarding) {
+        const withoutAccount = stepsForTrack(track);
+        const nextStep = withoutAccount[withoutAccount.indexOf('account') + 1] || 'profile';
         setForm((prev) => ({
           ...prev,
-          fullName: prev.fullName || gUser?.displayName || '',
-          email: prev.email || gUser?.email || '',
+          fullName: prev.fullName || user?.displayName || '',
+          email: prev.email || user?.email || '',
         }));
-        setStep('onboarding');
+        setGoogle(true);
+        goToStep(nextStep, 1);
       } else {
         toast.success('Welcome back!');
         googleFlowActive.current = false;
@@ -398,686 +446,275 @@ const SignupPage = () => {
     }
   };
 
-  const handleOnboardingSubmit = async (e) => {
+  const handleNext = (e) => {
     e.preventDefault();
-    const trimmedName = String(form.fullName || user?.name || '').trim();
-    if (!trimmedName) {
-      toast.error('Full name is required');
+    if (submitting) return;
+
+    const stepErrors = validateStep(currentStep, form, validationContext);
+    if (Object.keys(stepErrors).length) {
+      goToStep(currentStep, 1, stepErrors);
+      if (stepErrors.terms) setShowTosModal(true);
       return;
     }
-    if (!validateOnboarding()) return;
-    if (!termsAccepted) {
-      toast.error('You must accept the Terms of Service to continue');
-      setShowTosModal(true);
+    if (!isLastStep) {
+      goToStep(steps[stepIndex + 1], 1);
       return;
     }
 
-    setSubmitting(true);
-    try {
-      await saveGoogleOnboarding({
-        ...form,
-        fullName: trimmedName,
-        phone: buildInternationalPhone(form.phoneCountry, form.phone),
-        tosAccepted: true,
-        tosVersion: TOS_VERSION,
-        tosAcceptedAt: new Date().toISOString(),
-      });
-      const authUser = useAuthStore.getState().user;
-      await trackSignupComplete({
-        email: authUser?.email || '',
-        phone: buildInternationalPhone(form.phoneCountry, form.phone),
-        fullName: trimmedName || authUser?.name || '',
-      });
-      try {
-        await finishPostAuth();
-        try { sessionStorage.removeItem(AGENCY_POST_AUTH_RETRY_KEY); } catch { /* ignore */ }
-      } catch (postErr) {
-        try {
-          sessionStorage.setItem(AGENCY_POST_AUTH_RETRY_KEY, JSON.stringify({
-            track,
-            inviteCode: String(form.inviteCode || '').trim().toUpperCase(),
-            agencyName: String(form.agencyName || '').trim(),
-            agencyWebsite: String(form.agencyWebsite || '').trim(),
-            at: Date.now(),
-          }));
-        } catch { /* ignore */ }
-        toast.error(postErr?.message || 'Account created, but agency step failed — you can retry from Profile');
+    for (const step of steps) {
+      const errs = validateStep(step, form, validationContext);
+      if (Object.keys(errs).length) {
+        goToStep(step, -1, errs);
+        return;
       }
-      toast.success('Account created!');
-      googleFlowActive.current = false;
-      setStep('verification');
-    } catch (err) {
-      toast.error(err?.message || 'Failed to save profile');
-    } finally {
-      setSubmitting(false);
     }
+    if (google) submitGoogleOnboarding();
+    else submitEmailSignup();
   };
 
-  const renderTrackFields = () => {
-    if (track === 'join') {
-      return (
-        <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-          <label className={classes.label} htmlFor="signup-invite-code">
-            Agency invite code
-            <span className={classes.required}>*</span>
-          </label>
-          <input
-            id="signup-invite-code"
-            className={classes.input}
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="AGENCY-XXXXXX"
-            value={form.inviteCode}
-            onChange={(e) => update('inviteCode', e.target.value.toUpperCase())}
-            readOnly={Boolean(agencyParam)}
-          />
-          {invitePreview?.name ? (
-            <p className={classes.inviteHint}>Joining <strong>{invitePreview.name}</strong></p>
-          ) : null}
-          {invitePreviewError ? (
-            <p className={classes.inviteError}>{invitePreviewError}</p>
-          ) : null}
-        </div>
-      );
+  const handleBack = () => {
+    if (submitting) return;
+    if (stepIndex <= 0) {
+      toChooser();
+      return;
     }
-    if (track === 'agency') {
-      return (
-        <>
-          <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-            <label className={classes.label} htmlFor="signup-agency-name">
-              Agency name
-              <span className={classes.required}>*</span>
-            </label>
-            <input
-              id="signup-agency-name"
-              className={classes.input}
-              type="text"
-              placeholder="Acme Insurance Group"
-              value={form.agencyName}
-              onChange={(e) => update('agencyName', e.target.value)}
-            />
-          </div>
-          <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-            <label className={classes.label} htmlFor="signup-agency-website">
-              Website <span className={classes.optional}>(optional)</span>
-            </label>
-            <input
-              id="signup-agency-website"
-              className={classes.input}
-              type="url"
-              placeholder="https://"
-              value={form.agencyWebsite}
-              onChange={(e) => update('agencyWebsite', e.target.value)}
-            />
-          </div>
-        </>
-      );
-    }
-    return null;
+    goToStep(steps[stepIndex - 1], -1);
   };
 
-  const brandCopy = BRAND_BY_TRACK[track] || BRAND_BY_TRACK.agent;
-
-  // In-place text swap: short travel + light blur (avoid heavy filter that ghosts underlines).
-  const textSwap = reduceMotion
-    ? {
-      initial: false,
-      animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-      exit: { opacity: 1, y: 0, filter: 'blur(0px)' },
-      transition: { duration: 0 },
-    }
+  // Cross-fades between chooser and a track. AnimatePresence initial={false} keeps first paint visible.
+  const viewFade = reduceMotion
+    ? { initial: false, animate: { opacity: 1 }, exit: { opacity: 1, transition: { duration: 0 } } }
     : {
-      initial: { opacity: 0, y: 4, filter: 'blur(2px)' },
-      animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-      exit: { opacity: 0, y: -4, filter: 'blur(2px)' },
-      transition: { duration: 0.15, ease: 'easeInOut' },
+      initial: { opacity: 0 },
+      animate: { opacity: 1, transition: { duration: 0.2, ease: EASE_SMOOTH } },
+      exit: { opacity: 0, transition: { duration: 0.12, ease: EASE_SMOOTH } },
     };
 
-  const panelSwap = reduceMotion
-    ? {
-      initial: false,
-      animate: { opacity: 1, height: 'auto' },
-      exit: { opacity: 1 },
-      transition: { duration: 0 },
-    }
-    : {
-      initial: { opacity: 0, y: 10, height: 0 },
-      animate: { opacity: 1, y: 0, height: 'auto' },
-      exit: { opacity: 0, y: -6, height: 0 },
-      transition: { duration: 0.3, ease: EASE_SMOOTH },
-    };
+  const stepSlide = {
+    enter: (dir) => (reduceMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: dir * 8 }),
+    center: {
+      opacity: 1,
+      x: 0,
+      transition: { duration: reduceMotion ? 0 : 0.22, ease: EASE_SMOOTH },
+    },
+    exit: (dir) => (reduceMotion
+      ? { opacity: 1, x: 0, transition: { duration: 0 } }
+      : { opacity: 0, x: dir * -8, transition: { duration: 0.15, ease: EASE_SMOOTH } }),
+  };
 
-  const renderOnboardingFields = () => (
-    <>
-      <div className={classes.trackFieldsSlot}>
-        <AnimatePresence mode="wait" initial={false}>
-          {(track === 'join' || track === 'agency') ? (
-            <motion.div
-              key={track}
-              className={classes.trackFieldsInner}
-              {...panelSwap}
-            >
-              {renderTrackFields()}
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </div>
-      <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-        <label className={classes.label} htmlFor="signup-phone-local">
-          Phone
-          <span className={classes.required}>*</span>
-        </label>
-        <div className={classes.phoneRow}>
-          <select
-            className={classes.countrySelect}
-            value={form.phoneCountry}
-            onChange={(e) => update('phoneCountry', e.target.value)}
-            aria-label="Country"
-          >
-            {COUNTRY_DIAL_CODES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.name} ({c.dial})
-              </option>
-            ))}
-          </select>
-          <input
-            id="signup-phone-local"
-            className={classes.phoneInput}
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel-national"
-            placeholder="Mobile number (no country code)"
-            value={form.phone}
-            onChange={(e) => update('phone', e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className={classes.fieldGroup}>
-        <label className={classes.label} htmlFor="signup-weekly-spend">
-          Weekly lead spend
-          <span className={classes.required}>*</span>
-        </label>
-        <select
-          id="signup-weekly-spend"
-          className={classes.select}
-          value={form.weeklySpend}
-          onChange={(e) => update('weeklySpend', e.target.value)}
-        >
-          <option value="" disabled>Select an option</option>
-          {SPENDING_OPTIONS.map((opt) => (
-            <option key={opt} value={opt}>{opt}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className={classes.fieldGroup}>
-        <label className={classes.label} htmlFor="signup-hear-about">
-          How did you hear about us?
-          <span className={classes.required}>*</span>
-        </label>
-        <select
-          id="signup-hear-about"
-          className={classes.select}
-          value={form.hearAbout}
-          onChange={(e) => update('hearAbout', e.target.value)}
-        >
-          <option value="" disabled>Select an option</option>
-          {HEAR_ABOUT_OPTIONS.map((opt) => (
-            <option key={opt} value={opt}>{opt}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-        <span className={classes.label}>
-          Used inbound calls before?
-          <span className={classes.required}>*</span>
-        </span>
-        <div className={classes.radioGroup} role="group" aria-label="Inbound call experience">
-          <label className={classes.radioLabel}>
-            <input
-              className={classes.radioInput}
-              type="radio"
-              name="usedInbound"
-              value="Yes"
-              checked={form.usedInbound === 'Yes'}
-              onChange={(e) => update('usedInbound', e.target.value)}
-            />
-            Yes
-          </label>
-          <label className={classes.radioLabel}>
-            <input
-              className={classes.radioInput}
-              type="radio"
-              name="usedInbound"
-              value="No"
-              checked={form.usedInbound === 'No'}
-              onChange={(e) => update('usedInbound', e.target.value)}
-            />
-            No
-          </label>
-        </div>
-      </div>
-
-      <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-        <span className={classes.label}>
-          Vertical interest
-          <span className={classes.required}>*</span>
-        </span>
-        <div className={classes.verticalsWrap} role="group" aria-label="Vertical interest">
-          {VERTICALS.map((v) => (
-            <label key={v} className={classes.verticalPill}>
-              <input
-                className={classes.radioInput}
-                type="radio"
-                name="verticals"
-                value={v}
-                checked={form.verticals === v}
-                onChange={(e) => update('verticals', e.target.value)}
-              />
-              {v}
-            </label>
-          ))}
-        </div>
-      </div>
-    </>
+  const renderEyebrow = (label) => (
+    <div className={classes.brandLine}>
+      <span className={classes.eyebrow}>{label}</span>
+    </div>
   );
 
-  const renderBrandPanel = (eyebrow, heading, subtitle, { animateKey, highlight } = {}) => {
-    const key = animateKey || `${eyebrow}|${heading}`;
-    return (
-      <div className={classes.brandCopy}>
-        <div className={classes.brandLine}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span
-              key={`eyebrow-${key}`}
-              className={classes.eyebrow}
-              {...textSwap}
-            >
-              {eyebrow}
-            </motion.span>
-          </AnimatePresence>
-        </div>
-        <div className={classes.brandHeadingWrap}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.h1
-              key={`title-${key}`}
-              className={classes.heading}
-              {...textSwap}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : { duration: 0.15, ease: 'easeInOut', delay: 0.02 }
-              }
-            >
-              {highlightTitle(heading, highlight)}
-            </motion.h1>
-          </AnimatePresence>
-        </div>
-        <div className={classes.brandLine}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.p
-              key={`sub-${key}`}
-              className={classes.subtitle}
-              {...textSwap}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : { duration: 0.15, ease: 'easeInOut', delay: 0.04 }
-              }
-            >
-              {subtitle}
-            </motion.p>
-          </AnimatePresence>
-        </div>
-      </div>
-    );
+  const renderHeading = (heading, subtitle, highlight) => (
+    <div className={classes.brandText}>
+      <h1 className={`${classes.heading} ${flow.stepHeading}`}>{highlightTitle(heading, highlight)}</h1>
+      <p className={`${classes.subtitle} ${flow.stepSubtitle}`}>{subtitle}</p>
+    </div>
+  );
+
+  const bannerMotion = {
+    initial: reduceMotion ? false : { opacity: 0, y: -6 },
+    animate: { opacity: 1, y: 0 },
+    exit: reduceMotion ? undefined : { opacity: 0, y: -4 },
+    transition: { duration: 0.25, ease: EASE_SMOOTH },
   };
 
-  if (step === 'onboarding') {
-    return (
-      <>
-        <AuthShell
-          brand={renderBrandPanel(
-            'Profile',
-            'Complete your profile',
-            'A few details so we can route the right calls to you.',
-          )}
-        >
-          {!trackLocked ? (
-            <div className={classes.trackSwitchWrap}>
-              <SlidingTabs
-                tabs={TRACKS}
-                activeKey={track}
-                onChange={setTrack}
-                className={classes.trackSwitch}
-                ariaLabel="Signup type"
-              />
-            </div>
-          ) : (
-            <div className={classes.lockedTrackChip}>
-              {track === 'join' ? 'Joining via invite link' : 'Agency admin signup'}
-            </div>
-          )}
+  const showReferralBanner = Boolean(refCode)
+    && (!track || ((track === 'agent' || track === 'join') && stepIndex === 0));
+  const showInviteBanner = track === 'join' && Boolean(invitePreview?.name) && currentStep !== 'invite';
 
-          <motion.div initial="hidden" animate="visible" variants={formStagger}>
-            <motion.form
-              className={`${classes.form} ${classes.formGrid}`}
-              onSubmit={handleOnboardingSubmit}
-              variants={fieldMotion}
-            >
-              <div className={`${classes.fieldGroup} ${classes.spanFull}`}>
-                <label className={classes.label} htmlFor="onboarding-full-name">
-                  Full Name
-                  <span className={classes.required}>*</span>
-                </label>
-                <input
-                  id="onboarding-full-name"
-                  className={classes.input}
-                  type="text"
-                  autoComplete="name"
-                  placeholder="John Doe"
-                  value={form.fullName}
-                  onChange={(e) => update('fullName', e.target.value)}
-                />
-              </div>
-
-              {renderOnboardingFields()}
-
-              {/* Inline ToS Box */}
-              <div className={`${classes.tosInlineWrap} ${classes.spanFull}`}>
-                <div className={classes.tosInlineBox}>
-                  <strong className={classes.tosInlineHeader}>{TOS_HEADER}</strong>
-                  {TOS_TEXT}
-                </div>
-                <div className={classes.tosRow}>
-                  <input
-                    id="tos-check-onboarding"
-                    type="checkbox"
-                    className={classes.tosCheckbox}
-                    checked={termsAccepted}
-                    onChange={(e) => setTermsAccepted(e.target.checked)}
-                  />
-                  <label htmlFor="tos-check-onboarding" className={classes.tosLabel}>
-                    I have read and agree to the Terms of Service above
-                  </label>
-                </div>
-              </div>
-
-              <button
-                className={`${classes.submitBtn} ${classes.spanFull}`}
-                type="submit"
-                disabled={submitting || !termsAccepted}
-              >
-                {submitting ? 'Saving...' : 'Complete Setup'}
-              </button>
-            </motion.form>
-
-            {user?.email ? (
-              <p className={classes.switchAccountRow}>
-                Signed in as <strong>{user.email}</strong> &middot;{' '}
-                <button
-                  type="button"
-                  className={classes.switchAccountBtn}
-                  onClick={async () => {
-                    googleFlowActive.current = false;
-                    await logout();
-                    setStep('credentials');
-                  }}
-                >
-                  Use a different account
-                </button>
-              </p>
-            ) : null}
-          </motion.div>
-        </AuthShell>
-        {showTosModal ? (
-          <TosModal
-            onAccept={() => {
-              setTermsAccepted(true);
-              setShowTosModal(false);
-            }}
-            onDecline={() => setShowTosModal(false)}
-          />
-        ) : null}
-      </>
-    );
-  }
-
-  if (step === 'verification') {
-    return (
-      <AuthShell
-        brand={renderBrandPanel(
-          'Verification',
-          'Secure your account',
-          'Complete a quick identity check to finalize your setup.',
-        )}
-      >
-        <motion.div initial="hidden" animate="visible" variants={formStagger}>
-          <PersonaVerificationBlocker onComplete={() => navigate('/app')} />
-          <button
-            type="button"
-            className={classes.skipVerifyBtn}
-            onClick={() => navigate('/app')}
-          >
-            Skip for now &mdash; verify later before taking calls
-          </button>
+  const banners = (
+    <AnimatePresence mode="popLayout" initial={false}>
+      {showReferralBanner ? (
+        <motion.div key={`ref-${refCode}`} className={classes.referralBanner} {...bannerMotion}>
+          <span className={classes.referralIcon} aria-hidden>✦</span>
+          <span>
+            Referral code{' '}
+            <strong className={classes.referralCode}>{refCode}</strong>
+            {' '}applied — welcome aboard!
+          </span>
         </motion.div>
+      ) : null}
+      {showInviteBanner ? (
+        <motion.div key={`invite-${invitePreview.name}`} className={classes.referralBanner} {...bannerMotion}>
+          <span className={classes.referralIcon} aria-hidden>✦</span>
+          <span>
+            Joining agency{' '}
+            <strong className={classes.referralCode}>{invitePreview.name}</strong>
+          </span>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+
+  if (phase === 'verification') {
+    return (
+      <AuthShell fitKey="verification">
+        {renderEyebrow('Verification')}
+        {renderHeading('Secure your account', 'Complete a quick identity check to finalize your setup.')}
+        <PersonaVerificationBlocker onComplete={() => navigate('/app')} />
       </AuthShell>
     );
   }
 
+  const stepCopy = track ? STEP_COPY[currentStep] : null;
+
+  const summary = [
+    [
+      'Account type',
+      track === 'agency'
+        ? 'Agency admin (reviewed before approval)'
+        : track === 'join'
+          ? `Agent at ${invitePreview?.name || 'your agency'}`
+          : 'Agent',
+    ],
+    ['Name', form.fullName || authUser?.name || ''],
+    ['Email', google ? authUser?.email || '' : form.email],
+    ...(track === 'agency' ? [['Agency', String(form.agencyName || '').trim()]] : []),
+    ['Phone', form.phone ? buildPhone() : ''],
+  ].filter(([, value]) => value);
+
+  const renderStep = () => {
+    if (currentStep === 'agency') {
+      return <AgencyStep form={form} update={update} errors={errors} />;
+    }
+    if (currentStep === 'invite') {
+      return (
+        <InviteStep
+          form={form}
+          update={update}
+          errors={errors}
+          locked={Boolean(agencyParam)}
+          inviteName={invitePreview?.name || ''}
+          inviteChecking={inviteChecking}
+          inviteError={validationContext.inviteError}
+        />
+      );
+    }
+    if (currentStep === 'account') {
+      return (
+        <AccountStep
+          form={form}
+          update={update}
+          errors={errors}
+          onGoogle={handleGoogleSignup}
+          submitting={submitting}
+        />
+      );
+    }
+    if (currentStep === 'profile') {
+      return <ProfileStep form={form} update={update} errors={errors} />;
+    }
+    return (
+      <TermsStep
+        summary={summary}
+        termsAccepted={termsAccepted}
+        onTermsChange={(checked) => {
+          setTermsAccepted(checked);
+          if (checked) clearError('terms');
+        }}
+        onOpenTerms={() => setShowTosModal(true)}
+        error={errors.terms}
+      />
+    );
+  };
+
+  const submitLabel = google
+    ? (submitting ? 'Saving...' : 'Complete setup')
+    : (submitting ? 'Creating account...' : 'Create account');
+
+  const chooserView = (
+    <>
+      {renderEyebrow(CHOOSER_COPY.eyebrow)}
+      {renderHeading(CHOOSER_COPY.title, CHOOSER_COPY.subtitle, CHOOSER_COPY.highlight)}
+      {banners}
+      <TrackChooser onSelect={selectTrack} />
+    </>
+  );
+
+  const trackView = track ? (
+    <>
+      <div className={flow.stepTop}>
+        <SignupProgress
+          steps={steps}
+          current={currentStep}
+          trackLabel={TRACK_LABEL[track]}
+          action={(
+            <button type="button" className={flow.changeTrack} onClick={toChooser} disabled={submitting}>
+              <ArrowLeft size={14} aria-hidden />
+              Change account type
+            </button>
+          )}
+        />
+      </div>
+
+      <form className={flow.stepForm} onSubmit={handleNext} noValidate>
+        <div className={flow.stepViewport}>
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
+              key={`${track}-${currentStep}`}
+              custom={direction}
+              variants={stepSlide}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              onAnimationComplete={(definition) => {
+                if (definition !== 'center' || !pendingFocus.current) return;
+                focusField(pendingFocus.current);
+                pendingFocus.current = '';
+              }}
+            >
+              {renderHeading(stepCopy.title, stepCopy.subtitle, stepCopy.highlight)}
+              {banners}
+              {renderStep()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        <div className={flow.stepActions}>
+          <button type="button" className={flow.backBtn} onClick={handleBack} disabled={submitting}>
+            <ArrowLeft size={16} aria-hidden />
+            Back
+          </button>
+          <button className={`${classes.submitBtn} ${flow.nextBtn}`} type="submit" disabled={submitting}>
+            {isLastStep ? submitLabel : 'Next'}
+            {isLastStep ? null : <ArrowRight size={16} aria-hidden />}
+          </button>
+        </div>
+      </form>
+
+      {stepIndex === 0 ? (
+        <p className={flow.footer}>
+          Already have an account?{' '}
+          <Link to="/login" className={flow.footerLink}>Sign in</Link>
+        </p>
+      ) : null}
+    </>
+  ) : null;
+
   return (
     <AuthShell
-      brand={renderBrandPanel(
-        brandCopy.eyebrow,
-        brandCopy.title,
-        brandCopy.subtitle,
-        { animateKey: track, highlight: brandCopy.highlight },
-      )}
+      fitKey={[
+        track || 'chooser',
+        currentStep || 'home',
+        showReferralBanner ? 'ref' : '',
+        showInviteBanner ? 'inv' : '',
+      ].join(':')}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        {refCode && (track === 'agent' || track === 'join') ? (
-          <motion.div
-            key={`ref-${refCode}`}
-            className={classes.referralBanner}
-            initial={reduceMotion ? false : { opacity: 0, y: -6, filter: 'blur(3px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            exit={reduceMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(2px)' }}
-            transition={{ duration: 0.25, ease: EASE_SMOOTH }}
-          >
-            <span className={classes.referralIcon} aria-hidden>✦</span>
-            <span>
-              Referral code{' '}
-              <strong className={classes.referralCode}>{refCode}</strong>
-              {' '}applied — welcome aboard!
-            </span>
-          </motion.div>
-        ) : null}
-
-        {invitePreview?.name && track === 'join' ? (
-          <motion.div
-            key={`invite-${invitePreview.name}`}
-            className={classes.referralBanner}
-            initial={reduceMotion ? false : { opacity: 0, y: -6, filter: 'blur(3px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            exit={reduceMotion ? undefined : { opacity: 0, y: -4, filter: 'blur(2px)' }}
-            transition={{ duration: 0.25, ease: EASE_SMOOTH }}
-          >
-            <span className={classes.referralIcon} aria-hidden>✦</span>
-            <span>
-              Joining agency{' '}
-              <strong className={classes.referralCode}>{invitePreview.name}</strong>
-            </span>
-          </motion.div>
-        ) : null}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={track || 'chooser'} className={classes.brandCopy} {...viewFade}>
+          {track ? trackView : chooserView}
+        </motion.div>
       </AnimatePresence>
-
-      {!trackLocked ? (
-        <motion.div
-          className={classes.trackSwitchWrap}
-          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: EASE_SMOOTH }}
-        >
-          <SlidingTabs
-            tabs={TRACKS}
-            activeKey={track}
-            onChange={setTrack}
-            className={classes.trackSwitch}
-            ariaLabel="Signup type"
-          />
-        </motion.div>
-      ) : (
-        <motion.div
-          className={classes.lockedTrackChip}
-          initial={reduceMotion ? false : { opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.28, ease: EASE_SMOOTH }}
-        >
-          {track === 'join' ? 'Joining via invite link' : 'Agency admin signup'}
-        </motion.div>
-      )}
-
-      <motion.div initial="hidden" animate="visible" variants={formStagger}>
-        <motion.div variants={fieldMotion}>
-          <button type="button" className={classes.googleBtn} onClick={handleGoogleSignup} disabled={submitting}>
-            <svg className={classes.googleIcon} viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
-              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-            </svg>
-            Sign up with Google
-          </button>
-        </motion.div>
-
-        <motion.div className={classes.divider} variants={fieldMotion}>
-          <span className={classes.dividerLine} />
-          <span className={classes.dividerText}>or</span>
-          <span className={classes.dividerLine} />
-        </motion.div>
-
-        <motion.form
-          className={`${classes.form} ${classes.formGrid}`}
-          onSubmit={handleEmailSubmit}
-          variants={fieldMotion}
-        >
-          <div className={classes.fieldGroup}>
-            <label className={classes.label} htmlFor="signup-full-name">Full Name</label>
-            <input
-              id="signup-full-name"
-              className={classes.input}
-              type="text"
-              autoComplete="name"
-              placeholder="John Doe"
-              value={form.fullName}
-              onChange={(e) => update('fullName', e.target.value)}
-            />
-          </div>
-
-          <div className={classes.fieldGroup}>
-            <label className={classes.label} htmlFor="signup-email">Email</label>
-            <input
-              id="signup-email"
-              className={classes.input}
-              type="email"
-              autoComplete="email"
-              placeholder="john@example.com"
-              value={form.email}
-              onChange={(e) => update('email', e.target.value)}
-            />
-          </div>
-
-          {renderOnboardingFields()}
-
-          <div className={classes.fieldGroup}>
-            <label className={classes.label} htmlFor="signup-password">Password</label>
-            <div className={classes.passwordWrap}>
-              <input
-                id="signup-password"
-                className={`${classes.input} ${classes.passwordInput}`}
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                placeholder="••••••••"
-                value={form.password}
-                onChange={(e) => update('password', e.target.value)}
-              />
-              <button
-                type="button"
-                className={classes.eyeBtn}
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </div>
-          </div>
-
-          <div className={classes.fieldGroup}>
-            <label className={classes.label} htmlFor="signup-password-confirm">Confirm Password</label>
-            <div className={classes.passwordWrap}>
-              <input
-                id="signup-password-confirm"
-                className={`${classes.input} ${classes.passwordInput}`}
-                type={showConfirmPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                placeholder="••••••••"
-                value={form.confirmPassword}
-                onChange={(e) => update('confirmPassword', e.target.value)}
-              />
-              <button
-                type="button"
-                className={classes.eyeBtn}
-                onClick={() => setShowConfirmPassword((v) => !v)}
-                aria-label={showConfirmPassword ? 'Hide password confirmation' : 'Show password confirmation'}
-              >
-                {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </div>
-          </div>
-
-          {/* Inline ToS Box */}
-          <div className={`${classes.tosInlineWrap} ${classes.spanFull}`}>
-            <div className={classes.tosInlineBox}>
-              <strong className={classes.tosInlineHeader}>{TOS_HEADER}</strong>
-              {TOS_TEXT}
-            </div>
-            <div className={classes.tosRow}>
-              <input
-                id="tos-check-email"
-                type="checkbox"
-                className={classes.tosCheckbox}
-                checked={termsAccepted}
-                onChange={(e) => setTermsAccepted(e.target.checked)}
-              />
-              <label htmlFor="tos-check-email" className={classes.tosLabel}>
-                I have read and agree to the Terms of Service above
-              </label>
-            </div>
-          </div>
-
-          <button
-            className={`${classes.submitBtn} ${classes.spanFull}`}
-            type="submit"
-            disabled={submitting || !termsAccepted}
-          >
-            {submitting ? 'Creating Account...' : 'Continue'}
-          </button>
-        </motion.form>
-      </motion.div>
-
-      <p className={classes.footer}>
-        Already have an account?{' '}
-        <Link to="/login" className={classes.footerLink}>Sign in</Link>
-      </p>
 
       {showTosModal ? (
         <TosModal
           onAccept={() => {
             setTermsAccepted(true);
+            clearError('terms');
             setShowTosModal(false);
           }}
           onDecline={() => setShowTosModal(false)}

@@ -88,9 +88,10 @@ function applyBrand(hex) {
   const theme = currentTheme();
 
   // In light mode we darken the identity color enough that white text clears
-  // ~4.5:1, and we darken again for surface-text use against a light tint.
-  const brandSolid = theme === 'light' ? darkenToLuminance(clean, 0.18) : clean;
-  const brandText = theme === 'light' ? darkenToLuminance(clean, 0.22) : clean;
+  // ~4.5:1, and we darken further for text/pills on pale surfaces.
+  const brandSolid = theme === 'light' ? darkenToLuminance(clean, 0.16) : clean;
+  const brandText = theme === 'light' ? darkenToLuminance(clean, 0.14) : clean;
+  const dimRgb = theme === 'light' ? hexToRgb(brandText) : { r, g, b };
 
   // Foreground for text that sits *on* --brand-solid: pick whichever of
   // white/near-black scores higher contrast.
@@ -100,8 +101,8 @@ function applyBrand(hex) {
 
   const root = document.documentElement.style;
   root.setProperty('--brand', clean);
-  root.setProperty('--brand-dim', `rgba(${r}, ${g}, ${b}, ${theme === 'light' ? 0.22 : 0.15})`);
-  root.setProperty('--brand-glow', `rgba(${r}, ${g}, ${b}, ${theme === 'light' ? 0.28 : 0.3})`);
+  root.setProperty('--brand-dim', `rgba(${dimRgb.r}, ${dimRgb.g}, ${dimRgb.b}, ${theme === 'light' ? 0.14 : 0.15})`);
+  root.setProperty('--brand-glow', `rgba(${dimRgb.r}, ${dimRgb.g}, ${dimRgb.b}, ${theme === 'light' ? 0.22 : 0.3})`);
   root.setProperty('--brand-solid', brandSolid);
   root.setProperty('--brand-text', brandText);
   root.setProperty('--brand-on', brandOn);

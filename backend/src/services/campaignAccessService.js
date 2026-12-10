@@ -12,6 +12,9 @@ function getCampaignMeta(campaignId) {
     price: cfg.price,
     agencyId: normalizeAgencyId(cfg.agencyId),
     locked: Boolean(cfg.locked),
+    acaTransferEnabled: typeof cfg.acaTransferEnabled === 'boolean'
+      ? cfg.acaTransferEnabled
+      : campaignId === 'aca_transfers',
   };
 }
 
