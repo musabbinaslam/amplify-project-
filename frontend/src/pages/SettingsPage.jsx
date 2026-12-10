@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Settings, Mic, Volume2, Shield, Download, LogOut,
   Trash2, Loader2, RefreshCw, AlertTriangle, SlidersHorizontal,
-  Palette, RotateCcw, Check,
+  Palette, RotateCcw, Check, KeyRound, Mail,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -45,6 +45,8 @@ const SettingsPage = () => {
   const token = useAuthStore((s) => s.token);
   const logout = useAuthStore((s) => s.logout);
   const deleteAccount = useAuthStore((s) => s.deleteAccount);
+  const changePassword = useAuthStore((s) => s.changePassword);
+  const resetPassword = useAuthStore((s) => s.resetPassword);
 
   const {
     audio: staged,
@@ -88,12 +90,18 @@ const SettingsPage = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Privacy state
+  // Privacy & Password state
   const [revoking, setRevoking] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [activeSection, setActiveSection] = useState('audio');
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmNewPw, setConfirmNewPw] = useState('');
+  const [changingPw, setChangingPw] = useState(false);
+  const [sendingSetupEmail, setSendingSetupEmail] = useState(false);
 
-  const isPasswordUser = user?.authProvider === 'password';
+  const isPasswordUser = Boolean(user?.hasPasswordProvider || user?.authProvider === 'password');
   const canDelete = deletePw.trim().length > 0 && deletePhrase.trim().toUpperCase() === 'DELETE';
   const audioDirty = useMemo(() => {
     if (!saved) return false;
@@ -329,6 +337,47 @@ const SettingsPage = () => {
   };
 
   // Privacy handlers
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (!currentPw) return toast.error('Enter your current password');
+    if (newPw.length < 6) return toast.error('New password must be at least 6 characters');
+    if (newPw !== confirmNewPw) return toast.error('New passwords do not match');
+    if (newPw === currentPw) return toast.error('Choose a password different from your current one');
+
+    setChangingPw(true);
+    try {
+      await changePassword(currentPw, newPw);
+      toast.success('Password updated successfully');
+      setShowPasswordForm(false);
+      setCurrentPw('');
+      setNewPw('');
+      setConfirmNewPw('');
+    } catch (err) {
+      if (err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
+        toast.error('Current password is incorrect');
+      } else if (err?.code === 'auth/too-many-requests') {
+        toast.error('Too many attempts. Please wait a moment and try again.');
+      } else {
+        toast.error(err?.message || 'Failed to update password');
+      }
+    } finally {
+      setChangingPw(false);
+    }
+  };
+
+  const handleSendPasswordSetup = async () => {
+    if (!user?.email || sendingSetupEmail) return;
+    setSendingSetupEmail(true);
+    try {
+      await resetPassword(user.email);
+      toast.success(`Password setup link sent to ${user.email}`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not send password setup email');
+    } finally {
+      setSendingSetupEmail(false);
+    }
+  };
+
   const handleRevokeAll = async () => {
     setRevoking(true);
     try {
@@ -605,6 +654,96 @@ const SettingsPage = () => {
       <div className={classes.settingGroup}>
         <p className={classes.groupTitle}>Security</p>
         <div className={classes.settingList}>
+          <div className={classes.settingRow} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+            <div className={classes.toggleRow}>
+              <div className={classes.settingRowLabel}>
+                <strong>Account password</strong>
+                <span>
+                  {isPasswordUser
+                    ? 'Update the password you use to sign in with email.'
+                    : 'Signed in with Google. Send yourself a link to add an email password too.'}
+                </span>
+              </div>
+              <div className={classes.settingRowControl}>
+                {isPasswordUser ? (
+                  <button
+                    type="button"
+                    className={classes.ghostBtn}
+                    onClick={() => {
+                      setShowPasswordForm((v) => !v);
+                      setCurrentPw('');
+                      setNewPw('');
+                      setConfirmNewPw('');
+                    }}
+                  >
+                    <KeyRound size={14} />
+                    {showPasswordForm ? 'Close' : 'Change password'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={classes.ghostBtn}
+                    onClick={handleSendPasswordSetup}
+                    disabled={sendingSetupEmail || !user?.email}
+                  >
+                    <Mail size={14} />
+                    {sendingSetupEmail ? 'Sending...' : 'Send setup link'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isPasswordUser && showPasswordForm ? (
+              <form className={classes.passwordForm} onSubmit={handleChangePassword}>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPw}
+                  onChange={(e) => setCurrentPw(e.target.value)}
+                  placeholder="Current password"
+                  className={classes.input}
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPw}
+                  onChange={(e) => setNewPw(e.target.value)}
+                  placeholder="New password (min 6 characters)"
+                  className={classes.input}
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmNewPw}
+                  onChange={(e) => setConfirmNewPw(e.target.value)}
+                  placeholder="Confirm new password"
+                  className={classes.input}
+                />
+                <div className={classes.deleteActions}>
+                  <button
+                    type="submit"
+                    className={classes.primaryActionBtn}
+                    disabled={changingPw || !currentPw || !newPw || !confirmNewPw}
+                  >
+                    {changingPw ? <Loader2 size={14} className={classes.spinner} /> : 'Update password'}
+                  </button>
+                  <button
+                    type="button"
+                    className={classes.cancelBtn}
+                    onClick={() => {
+                      setShowPasswordForm(false);
+                      setCurrentPw('');
+                      setNewPw('');
+                      setConfirmNewPw('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+
           <div className={classes.settingRow}>
             <div className={classes.toggleRow}>
               <div>

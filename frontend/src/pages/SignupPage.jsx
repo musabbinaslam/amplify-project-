@@ -78,10 +78,13 @@ const TosModal = ({ onAccept, onDecline }) =>
   );
 
 const FIREBASE_ERROR_MAP = {
-  'auth/email-already-in-use': 'An account with this email already exists',
+  'auth/email-already-in-use': 'An account with this email already exists. Try signing in instead.',
   'auth/weak-password': 'Password must be at least 6 characters',
   'auth/invalid-email': 'Invalid email address',
   'auth/operation-not-allowed': 'Email/password sign-up is not enabled',
+  'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
+  'auth/network-request-failed': 'Network error — check your connection and try again.',
+  'auth/popup-blocked': 'Sign-up popup was blocked by your browser. Allow popups and try again.',
 };
 
 const getFirebaseErrorMessage = (error) => {
@@ -212,7 +215,41 @@ const SignupPage = () => {
     };
   }, [track, form.inviteCode]);
 
-  if (token && phase === 'form' && !googleFlowActive.current && !submitting) {
+  // Resume Google / incomplete profile onboarding instead of bouncing to /app.
+  useEffect(() => {
+    if (!token || authUser?.onboardingCompleted !== false || submitting) return undefined;
+    if (!track) {
+      navigate(`/signup/agent${location.search}`, { replace: true });
+      return undefined;
+    }
+    googleFlowActive.current = true;
+    setGoogle(true);
+    setForm((prev) => ({
+      ...prev,
+      fullName: prev.fullName || authUser?.name || '',
+      email: prev.email || authUser?.email || '',
+    }));
+    const resumeSteps = stepsForTrack(track, { google: true });
+    if (resumeSteps[0]) setStepId(resumeSteps[0]);
+    return undefined;
+  }, [
+    token,
+    authUser?.onboardingCompleted,
+    authUser?.name,
+    authUser?.email,
+    submitting,
+    track,
+    navigate,
+    location.search,
+  ]);
+
+  if (
+    token
+    && phase === 'form'
+    && !googleFlowActive.current
+    && !submitting
+    && authUser?.onboardingCompleted !== false
+  ) {
     return <Navigate to="/app" replace />;
   }
 
@@ -390,7 +427,11 @@ const SignupPage = () => {
       if (needsOnboarding) {
         const withoutAccount = stepsForTrack(track);
         const nextStep = withoutAccount[withoutAccount.indexOf('account') + 1] || 'profile';
-        setForm((prev) => ({ ...prev, fullName: prev.fullName || user?.displayName || '' }));
+        setForm((prev) => ({
+          ...prev,
+          fullName: prev.fullName || user?.displayName || '',
+          email: prev.email || user?.email || '',
+        }));
         setGoogle(true);
         goToStep(nextStep, 1);
       } else {

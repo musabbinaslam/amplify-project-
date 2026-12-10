@@ -139,7 +139,7 @@ export function validateStep(step, form, ctx = {}) {
   }
   if (step === 'account') {
     if (!String(form.fullName || '').trim()) errors.fullName = 'Required';
-    if (!/\S+@\S+\.\S+/.test(String(form.email || '').trim())) errors.email = 'Invalid email';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(form.email || '').trim())) errors.email = 'Invalid email';
     if (String(form.password || '').length < 6) errors.password = '6+ characters';
     else if (form.password !== form.confirmPassword) errors.confirmPassword = "Doesn't match";
   }
