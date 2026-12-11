@@ -8,6 +8,7 @@ let auth = null;
 let googleProvider = null;
 let analytics = null;
 let appCheck = null;
+let initPromise = null;
 
 function parseJsonConfig(text, status) {
   const trimmed = String(text || '').trim();
@@ -26,8 +27,20 @@ function parseJsonConfig(text, status) {
 /**
  * Load Firebase web config from the backend (no VITE_FIREBASE_* in the frontend).
  * Must be awaited before using auth or googleProvider.
+ * Safe to call concurrently — all callers share one in-flight initialization.
  */
-export async function initFirebase() {
+export function initFirebase() {
+  if (auth) return Promise.resolve();
+  if (!initPromise) {
+    initPromise = doInitFirebase().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+async function doInitFirebase() {
   if (auth) return;
 
   const base = getApiBaseUrl();

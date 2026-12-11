@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- internal shell; brand + children are stable call sites */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Sun, Moon } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -9,13 +9,72 @@ import LightRibbons from '../marketing/LightRibbons';
 import classes from './AuthShell.module.css';
 
 const SHOWCASE_POINTS = ['Take calls in your browser', 'Priced up front', 'Every call tracked'];
+const MIN_FIT = 0.7;
 
-export default function AuthShell({ brand, children }) {
+const FIT_SETTLE_MS = 450;
+
+/**
+ * Scales the card content down (CSS zoom) until it fits the space beside the top bar,
+ * so neither the page nor the card has to scroll. Below MIN_FIT the card scrolls instead.
+ * fitKey remounts the pass and allows grow again (e.g. referral banner gone on a later step).
+ * Within one key, after a short settle, scale only shrinks so mid-transition height dips don't bounce.
+ */
+function useFitToHeight(splitRef, scrollRef, innerRef, fitKey) {
+  useLayoutEffect(() => {
+    const split = splitRef.current;
+    const scroller = scrollRef.current;
+    const inner = innerRef.current;
+    if (!split || !scroller || !inner || typeof ResizeObserver === 'undefined') return undefined;
+
+    let frame = 0;
+    let splitHeight = split.clientHeight;
+    let growUntil = performance.now() + FIT_SETTLE_MS;
+    // Start each key from natural size so a shorter step can grow back after a taller one.
+    inner.style.zoom = '';
+    const fit = () => {
+      if (split.clientHeight !== splitHeight) {
+        splitHeight = split.clientHeight;
+        growUntil = performance.now() + FIT_SETTLE_MS;
+      }
+      const cs = getComputedStyle(scroller);
+      const padding = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      const available = splitHeight - padding - 6;
+      const current = parseFloat(inner.style.zoom) || 1;
+      // scrollHeight ignores transforms on the panel, unlike getBoundingClientRect.
+      const visual = scroller.scrollHeight - padding;
+      if (!visual || available <= 0) return;
+      let next = Math.min(1, Math.max(MIN_FIT, (current * available) / visual));
+      if (performance.now() > growUntil) next = Math.min(next, current);
+      if (Math.abs(next - current) > 0.004) inner.style.zoom = next >= 1 ? '' : next.toFixed(3);
+      scroller.dataset.overflow = String(next <= MIN_FIT && (visual / current) * MIN_FIT > available);
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+
+    fit();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(split);
+    observer.observe(inner);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [splitRef, scrollRef, innerRef, fitKey]);
+}
+
+export default function AuthShell({ brand, fitKey, children }) {
   const reduceMotion = useReducedMotion();
   const theme = useUIStore((s) => s.theme);
   const toggleTheme = useUIStore((s) => s.toggleTheme);
   const rootRef = useRef(null);
   const frameRef = useRef(0);
+  const splitRef = useRef(null);
+  const scrollRef = useRef(null);
+  const innerRef = useRef(null);
+
+  useFitToHeight(splitRef, scrollRef, innerRef, fitKey);
 
   useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
 
@@ -65,7 +124,7 @@ export default function AuthShell({ brand, children }) {
           </div>
         </header>
 
-        <div className={classes.split}>
+        <div ref={splitRef} className={classes.split}>
           <aside className={classes.showcase} aria-label="CallsFlow in action">
             <CallDeskPreview className={classes.preview} />
             <div className={classes.showcaseCopy}>
@@ -80,15 +139,20 @@ export default function AuthShell({ brand, children }) {
 
           <motion.div
             className={`glass ${classes.formPanel}`}
-            initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 32, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            // Keep opacity at 1 so the form is never blank on first paint; only lift into place.
+            initial={reduceMotion ? false : { y: 14 }}
+            animate={{ y: 0 }}
             transition={{
-              duration: reduceMotion ? 0 : 0.7,
+              duration: reduceMotion ? 0 : 0.45,
               ease: [0.16, 1, 0.3, 1],
             }}
           >
-            <div className={classes.brand}>{brand}</div>
-            {children}
+            <div ref={scrollRef} className={classes.panelScroll}>
+              <div ref={innerRef} className={classes.panelInner}>
+                {brand ? <div className={classes.brand}>{brand}</div> : null}
+                {children}
+              </div>
+            </div>
           </motion.div>
         </div>
       </div>

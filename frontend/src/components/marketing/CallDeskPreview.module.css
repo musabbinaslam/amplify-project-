@@ -16,8 +16,11 @@
 }
 
 :global([data-theme='light']) .stage {
-  --cd-glass: color-mix(in srgb, #ffffff 62%, transparent);
-  --cd-shadow: rgba(40, 40, 30, 0.22);
+  --cd-line: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  --cd-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --cd-chip: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  --cd-glass: color-mix(in srgb, #ffffff 86%, transparent);
+  --cd-shadow: rgba(20, 20, 24, 0.28);
 }
 
 .plane {

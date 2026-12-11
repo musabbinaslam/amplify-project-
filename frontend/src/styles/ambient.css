@@ -65,39 +65,40 @@
 }
 
 [data-theme="light"] .appAmbient::before {
+  /* Softer wash than dark mode so secondary text stays readable on pale UI */
   background-image:
     radial-gradient(
       145% 105% at 14% -6%,
-      color-mix(in srgb, var(--brand) 46%, var(--surface)) 0%,
-      color-mix(in srgb, var(--brand) 20%, var(--surface)) 30%,
-      color-mix(in srgb, var(--brand) 7%, var(--surface)) 54%,
+      color-mix(in srgb, var(--brand) 28%, var(--surface)) 0%,
+      color-mix(in srgb, var(--brand) 12%, var(--surface)) 30%,
+      color-mix(in srgb, var(--brand) 4%, var(--surface)) 54%,
       var(--surface) 78%
     ),
     radial-gradient(
       115% 92% at 98% 6%,
-      color-mix(in srgb, var(--brand) 32%, var(--surface)) 0%,
-      color-mix(in srgb, var(--brand) 13%, var(--surface)) 34%,
-      color-mix(in srgb, var(--brand) 4%, var(--surface)) 56%,
+      color-mix(in srgb, var(--brand) 20%, var(--surface)) 0%,
+      color-mix(in srgb, var(--brand) 8%, var(--surface)) 34%,
+      color-mix(in srgb, var(--brand) 3%, var(--surface)) 56%,
       var(--surface) 76%
     ),
     radial-gradient(
       135% 98% at 50% 108%,
-      color-mix(in srgb, var(--brand) 28%, var(--surface)) 0%,
-      color-mix(in srgb, var(--brand) 10%, var(--surface)) 36%,
-      color-mix(in srgb, var(--brand) 4%, var(--surface)) 58%,
+      color-mix(in srgb, var(--brand) 16%, var(--surface)) 0%,
+      color-mix(in srgb, var(--brand) 6%, var(--surface)) 36%,
+      color-mix(in srgb, var(--brand) 2%, var(--surface)) 58%,
       var(--surface) 78%
     ),
     radial-gradient(
       90% 75% at 52% 46%,
-      color-mix(in srgb, var(--brand) 16%, var(--surface)) 0%,
-      color-mix(in srgb, var(--brand) 6%, var(--surface)) 42%,
+      color-mix(in srgb, var(--brand) 10%, var(--surface)) 0%,
+      color-mix(in srgb, var(--brand) 4%, var(--surface)) 42%,
       var(--surface) 82%
     ),
     linear-gradient(
       155deg,
-      color-mix(in srgb, var(--brand) 10%, var(--surface)) 0%,
+      color-mix(in srgb, var(--brand) 6%, var(--surface)) 0%,
       var(--surface) 42%,
-      color-mix(in srgb, var(--brand) 8%, var(--surface)) 100%
+      color-mix(in srgb, var(--brand) 5%, var(--surface)) 100%
     );
 }
 

@@ -1,0 +1,635 @@
+/* ─── Brand copy sizing inside the stepped flow ─── */
+.stepHeading {
+  font-size: clamp(24px, min(2.6vw, 3.9vh), 34px);
+}
+
+.stepSubtitle {
+  margin-bottom: clamp(12px, 2.4vh, 22px);
+}
+
+/* ─── Choice screen ─── */
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.6vh, 14px);
+}
+
+.trackCards {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4vh, 12px);
+}
+
+.trackCard {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: clamp(12px, 2vh, 18px) 18px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  border-radius: 22px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.trackCard:hover {
+  border-color: color-mix(in srgb, var(--brand-text) 55%, transparent);
+  background: color-mix(in srgb, var(--brand-text) 6%, transparent);
+  transform: translateY(-1px);
+}
+
+.trackCard:active {
+  transform: scale(0.995);
+}
+
+.trackCard:focus-visible {
+  outline: none;
+  border-color: var(--brand-text);
+  box-shadow: 0 0 0 4px var(--brand-dim);
+}
+
+.trackIcon {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  color: var(--brand-text);
+  background: var(--brand-dim);
+}
+
+.trackText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trackTitle {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.trackDesc {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.trackPoints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+}
+
+.trackPoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.trackPoint svg {
+  color: var(--brand-text);
+}
+
+.trackArrow {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-tertiary);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.trackCard:hover .trackArrow,
+.trackCard:focus-visible .trackArrow {
+  color: var(--brand-text);
+  transform: translateX(3px);
+}
+
+.joinLink {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.joinLink:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.joinLink:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-dim);
+}
+
+.joinLinkStrong {
+  font-weight: 600;
+  color: var(--brand-text);
+}
+
+.footer {
+  margin: clamp(12px, 2.2vh, 20px) 0 0;
+  padding-top: clamp(10px, 2vh, 18px);
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+  border-top: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent);
+}
+
+.footerLink {
+  color: var(--brand-text);
+  font-weight: 600;
+  transition: opacity 0.2s;
+}
+
+.footerLink:hover {
+  opacity: 0.85;
+}
+
+.footerLink:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--brand-dim);
+}
+
+/* ─── Step header: back link + progress ─── */
+.stepTop {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.6vh, 16px);
+  margin-bottom: clamp(10px, 2vh, 20px);
+}
+
+.changeTrack {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -8px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.changeTrack:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.changeTrack:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.changeTrack:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-dim);
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progressMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.progressLabel {
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+
+.progressTrackName {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brand-text);
+}
+
+.progressTrack {
+  display: flex;
+  gap: 6px;
+}
+
+.progressSegment {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  transition: background 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progressSegment[data-done='true'] {
+  background: var(--brand);
+}
+
+/* ─── Step body ─── */
+.stepForm {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.4vh, 22px);
+}
+
+.stepViewport {
+  min-width: 0;
+}
+
+.stepFields {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.6vh, 14px);
+}
+
+.stepActions {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.backBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: clamp(44px, 6.2vh, 54px);
+  padding: 0 20px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.backBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.backBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.backBtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-dim);
+}
+
+.nextBtn {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ─── Field states ─── */
+/* The input selectors match global.css input:not(...) specificity so the error border wins. */
+.invalid,
+.invalid:focus,
+.invalid:focus-within,
+input.invalid:not([type='checkbox']):not([type='radio']):not([type='range']),
+input.invalid:not([type='checkbox']):not([type='radio']):not([type='range']):focus {
+  border-color: var(--accent-red);
+}
+
+.invalid:focus,
+.invalid:focus-within,
+input.invalid:not([type='checkbox']):not([type='radio']):not([type='range']):focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-red) 18%, transparent);
+}
+
+.fieldError {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--accent-red);
+}
+
+/* Errors sit beside the label so showing one never changes the card height. */
+.labelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.labelRow .fieldError {
+  margin: 0 0 0 auto;
+  text-align: right;
+}
+
+.hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0 0;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 70%, transparent);
+  border-radius: 14px;
+}
+
+.note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--brand-text);
+}
+
+/* ─── Password ─── */
+.passwordWrap {
+  position: relative;
+}
+
+.passwordWrap input {
+  padding-right: 46px;
+}
+
+.passwordToggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.passwordToggle:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.passwordToggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-dim);
+}
+
+/* ─── Invite code ─── */
+.inviteInputWrap {
+  position: relative;
+}
+
+.inviteInput {
+  padding-right: 44px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.inviteInputLocked {
+  padding-left: 40px;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.inviteLeading {
+  position: absolute;
+  top: 50%;
+  left: 15px;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.inviteTrailing {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.inviteOk {
+  color: var(--brand-text);
+}
+
+.spin {
+  animation: signupSpin 0.9s linear infinite;
+}
+
+@keyframes signupSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.agencyPreview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--brand-text) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-text) 24%, transparent);
+}
+
+.agencyPreviewIcon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: var(--brand-text);
+  background: var(--brand-dim);
+}
+
+.agencyPreviewText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.agencyPreviewLabel {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.agencyPreviewName {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Review summary ─── */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.4vh, 12px) 16px;
+  margin: 0;
+  padding: clamp(10px, 1.6vh, 14px) 16px;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 80%, transparent);
+  border-radius: 16px;
+}
+
+.summaryRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.summaryRow dt {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.summaryRow dd {
+  margin: 0;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Short single-choice groups sit on one line: label left, pills right. */
+.pillInline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+@media (max-width: 480px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Light mode: low-% mixes of black disappear on pale glass — bump fills and edges */
+:global([data-theme='light']) .trackCard {
+  background: color-mix(in srgb, var(--text-primary) 4.5%, #ffffff);
+  border-color: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+:global([data-theme='light']) .trackCard:hover {
+  border-color: color-mix(in srgb, var(--brand-text) 45%, transparent);
+  background: color-mix(in srgb, var(--brand-text) 8%, #ffffff);
+}
+
+:global([data-theme='light']) .backBtn {
+  background: color-mix(in srgb, var(--text-primary) 5%, #ffffff);
+  border-color: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+:global([data-theme='light']) .joinLink {
+  color: var(--text-secondary);
+}
+
+:global([data-theme='light']) .progressSegment {
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+}
+
+:global([data-theme='light']) .summary {
+  border-color: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 3%, #ffffff);
+}
+
+@media (max-width: 480px) {
+  .trackCard {
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .trackIcon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .backBtn {
+    padding: 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trackCard,
+  .trackArrow,
+  .progressSegment {
+    transition: none;
+  }
+
+  .trackCard:hover,
+  .trackCard:active,
+  .trackCard:hover .trackArrow,
+  .trackCard:focus-visible .trackArrow {
+    transform: none;
+  }
+
+  .spin {
+    animation: none;
+  }
+}

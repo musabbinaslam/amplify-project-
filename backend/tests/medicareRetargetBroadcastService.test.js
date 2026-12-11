@@ -15,9 +15,14 @@ describe('normalizeCustomCopy', () => {
     const { errors } = normalizeCustomCopy({});
     assert.equal(errors.length, 3);
   });
-  it('rejects non-https button links', () => {
-    const { errors } = normalizeCustomCopy({ subject: 's', headline: 'h', body: 'b', ctaUrl: 'javascript:alert(1)' });
+  it('rejects non-https button links when a button is present', () => {
+    const { errors } = normalizeCustomCopy({ subject: 's', headline: 'h', body: 'b', cta: 'Open', ctaUrl: 'javascript:alert(1)' });
     assert.equal(errors.length, 1);
+  });
+  it('ignores hidden ctaUrl when button text is empty', () => {
+    const { copy, errors } = normalizeCustomCopy({ subject: 's', headline: 'h', body: 'b', cta: '', ctaUrl: 'javascript:alert(1)' });
+    assert.equal(errors.length, 0);
+    assert.equal(copy.ctaUrl, '');
   });
   it('splits next steps from newline text and drops blanks', () => {
     const { copy } = normalizeCustomCopy({ subject: 's', headline: 'h', body: 'b', next: 'one\n\n two \n' });

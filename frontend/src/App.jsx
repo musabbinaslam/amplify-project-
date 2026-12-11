@@ -11,6 +11,8 @@ const AppShell = lazy(() => import('./components/layout/AppShell'));
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const SignupPage = lazy(() => import('./pages/SignupPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const TermsGatewayModal = lazy(() => import('./components/modals/TermsGatewayModal'));
 const DialerOverlay = lazy(() => import('./components/ui/DialerOverlay'));
 
@@ -118,10 +120,14 @@ const GuestRouteInner = ({ useAuthStore, auth, children }) => {
   const location = useLocation();
   const token = useAuthStore((s) => s.token);
   const loading = useAuthStore((s) => s.loading);
+  const onboardingCompleted = useAuthStore((s) => s.user?.onboardingCompleted);
   const hasFirebaseSession = Boolean(auth?.currentUser);
   
   if (loading) return <PageLoader fullScreen />;
   if (token && hasFirebaseSession) {
+    if (onboardingCompleted === false) {
+      return <Navigate to="/signup" replace />;
+    }
     const fromPath = location.state?.from?.pathname;
     const fromSearch = location.state?.from?.search || '';
     const destination = fromPath ? `${fromPath}${fromSearch}` : '/app';
@@ -325,6 +331,18 @@ const OpsTeamRedirect = () => {
   );
 };
 
+/** Redirect Firebase default /__/auth/action links to in-app handlers */
+const FirebaseAuthActionRedirect = () => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const mode = params.get('mode');
+  const oobCode = params.get('oobCode');
+  if (mode === 'resetPassword' && oobCode) {
+    return <Navigate to={`/reset-password?oobCode=${encodeURIComponent(oobCode)}`} replace />;
+  }
+  return <Navigate to="/login" replace />;
+};
+
 const AnimatedRoutes = () => {
   return (
     <>
@@ -343,7 +361,13 @@ const AnimatedRoutes = () => {
         <Route path="/signup" element={
           <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
         } />
+        <Route path="/signup/agent" element={
+          <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
+        } />
         <Route path="/signup/agency" element={
+          <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
+        } />
+        <Route path="/signup/join" element={
           <Suspense fallback={<PageLoader />}><SignupPage /></Suspense>
         } />
         <Route path="/login" element={
@@ -351,6 +375,15 @@ const AnimatedRoutes = () => {
             <Suspense fallback={<PageLoader />}><LoginPage /></Suspense>
           </GuestRoute>
         } />
+        <Route path="/forgot-password" element={
+          <GuestRoute>
+            <Suspense fallback={<PageLoader />}><ForgotPasswordPage /></Suspense>
+          </GuestRoute>
+        } />
+        <Route path="/reset-password" element={
+          <Suspense fallback={<PageLoader />}><ResetPasswordPage /></Suspense>
+        } />
+        <Route path="/__/auth/action" element={<FirebaseAuthActionRedirect />} />
 
         {/* Short referral redirect: /r/AGENT-XXXXXX → /signup?ref=AGENT-XXXXXX */}
         <Route path="/r/:code" element={<ReferralRedirect />} />

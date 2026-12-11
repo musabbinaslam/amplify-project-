@@ -159,6 +159,7 @@ async function listActivity(uid, limit = 20) {
 module.exports = {
   getUserDoc,
   mergeUserDoc,
+  invalidateUserDoc,
   mergeSettings,
   mergeScriptValues,
   getOrCreateApiKey,
