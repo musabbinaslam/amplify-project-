@@ -165,7 +165,7 @@ export const initializeTwilioDevice = async (passedIdentity, campaign, licensedS
       console.log('[Twilio] Device registered ✔ — notifying backend to enter routing pool');
       store.setDevice(device);
       store.setCallState('idle');
-      store.setAgentContext(passedIdentity, campaign, licensedStates);
+      store.setAgentContext(campaign, licensedStates);
 
       // ⭐ Stage 2: Tell the backend the Twilio Device is ready.
       // Only NOW does the agent enter the routing pool.
