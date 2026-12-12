@@ -14,13 +14,11 @@ const REFERRAL_CONFIG = {
   // ── Reward ─────────────────────────────────────────────────────────
   discountPercent: 20,          // referrer gets 20% off their next purchase
   discountExpiryDays: 90,       // days from "goes live" date until discount expires
-  referrerRewardCents: 0,       // reserved for future dual-sided rewards
   discountMultiplier: 1.0,      // multiply discountPercent for campaigns (e.g. 1.5 → 30%)
 
   // ── Qualifying Thresholds ──────────────────────────────────────────
   minQualifyingSpendCents: 50000,       // $500 — minimum top-up to qualify a referral
   minGoLiveCallDurationSec: 30,         // "goes live" = first completed call ≥ 30s
-  discountAppliesTo: ['credit_topup'],  // future: add 'subscription'
 
   // ── Anti-Abuse ─────────────────────────────────────────────────────
   maxReferralsPerUser: 100,             // cap how many people one user can refer
