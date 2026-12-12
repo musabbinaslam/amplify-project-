@@ -478,8 +478,9 @@ const AppShell = () => {
     if (!maintenance) return null;
     const startMs = maintenance.startsAt ? new Date(maintenance.startsAt).getTime() : null;
     const endMs = maintenance.endsAt ? new Date(maintenance.endsAt).getTime() : null;
-    const isUpcoming = !maintenance.active && startMs && startMs > nowTs;
-    const isActive = Boolean(maintenance.active);
+    const isUpcoming = Boolean(maintenance.active && startMs && startMs > nowTs);
+    const isEnded = Boolean(endMs && endMs <= nowTs);
+    const isActive = Boolean(maintenance.active) && !isUpcoming && !isEnded;
     if (!isActive && !isUpcoming) return null;
 
     const formatAbsolute = (value) => {
