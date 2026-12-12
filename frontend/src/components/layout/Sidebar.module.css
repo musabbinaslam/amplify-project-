@@ -308,18 +308,6 @@
   flex-shrink: 0;
 }
 
-.badge.beta {
-  color: var(--accent-yellow);
-  background: color-mix(in srgb, var(--accent-yellow) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent-yellow) 32%, transparent);
-}
-
-.badge.comingSoon {
-  background: color-mix(in srgb, var(--surface-container-high) 60%, transparent);
-  color: var(--text-tertiary);
-  border: 1px solid var(--glass-border);
-}
-
 .badge.unreadCount {
   min-width: 18px;
   height: 18px;
@@ -339,33 +327,7 @@
 
 .disabled {
   cursor: not-allowed;
-}
-
-.disabled:not(.teaser) {
   opacity: 0.4;
-}
-
-.teaser {
-  color: var(--text-secondary);
-  border-color: transparent;
-  background: transparent;
-}
-
-.teaser:hover {
-  background: transparent;
-  border-color: transparent;
-  color: var(--text-secondary);
-}
-
-.teaser .iconWrap {
-  background: transparent;
-  color: var(--text-secondary);
-  opacity: 0.5;
-}
-
-.teaser .label {
-  opacity: 0.55;
-  font-style: italic;
 }
 
 .footer {
