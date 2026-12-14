@@ -11,8 +11,6 @@
  *   await socketRegistry.emitToAgent(agentId, 'agent:balance_exhausted', { balance: 0 });
  */
 
-const { redisClient } = require('../config/redis');
-
 let io = null;
 
 function roomFor(agentId) {
@@ -87,29 +85,9 @@ async function emitToAgent(agentId, event, data) {
     }
 }
 
-/**
- * True if the agent has a live Redis heartbeat (browser session presence).
- * Prefer this over fetchSockets for hot-path presence checks.
- */
-async function isAgentConnected(agentId) {
-    if (!agentId) return false;
-    try {
-        const hb = await redisClient.get(`agent:heartbeat:${String(agentId).trim()}`);
-        return Boolean(hb);
-    } catch {
-        return false;
-    }
-}
-
 module.exports = {
     init,
-    roomFor,
     joinAgent,
     leaveAgent,
     emitToAgent,
-    isAgentConnected,
-    /** @deprecated use joinAgent */
-    register: joinAgent,
-    /** @deprecated use leaveAgent */
-    unregister: leaveAgent,
 };
