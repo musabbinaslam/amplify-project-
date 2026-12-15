@@ -91,12 +91,6 @@ async function getRouteByToNumber(toRaw) {
   }
 }
 
-/** @deprecated use getRouteByToNumber */
-async function getCampaignByToNumber(toRaw) {
-  const route = await getRouteByToNumber(toRaw);
-  return route?.campaignId ?? null;
-}
-
 async function createPhoneRoute({ phoneE164, campaignId, label, active = true, agencyId = null }) {
   const db = getDb();
   if (!db) throw new Error('Database unavailable');
@@ -218,7 +212,6 @@ module.exports = {
   createPhoneRoute,
   updatePhoneRoute,
   deletePhoneRoute,
-  getCampaignByToNumber,
   getRouteByToNumber,
   normalizePhoneE164,
   COLLECTION,

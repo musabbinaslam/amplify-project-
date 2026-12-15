@@ -107,14 +107,6 @@ async function invalidateNamespace(ns) {
   }
 }
 
-function stableKey(obj = {}) {
-  const normalized = {};
-  Object.keys(obj).sort().forEach((k) => {
-    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '') normalized[k] = String(obj[k]);
-  });
-  return JSON.stringify(normalized);
-}
-
 const lastSoftInvalidation = new Map();
 
 /**
@@ -128,4 +120,4 @@ function invalidateNamespaceSoon(ns, minIntervalMs = 15_000) {
   invalidateNamespace(ns).catch(() => {});
 }
 
-module.exports = { cached, invalidateNamespace, invalidateNamespaceSoon, stableKey };
+module.exports = { cached, invalidateNamespace, invalidateNamespaceSoon };

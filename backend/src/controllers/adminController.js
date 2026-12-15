@@ -21,7 +21,7 @@ const { mergeUserDoc, getUserDoc } = require('../services/userDataService');
 const callLogService = require('../services/callLogService');
 const { flagAgentAccount } = require('../services/agentFlagService');
 const { generateExcelReport } = require('../services/excelExportService');
-const { cached, invalidateNamespace, stableKey } = require('../utils/readCache');
+const { cached, invalidateNamespace } = require('../utils/readCache');
 
 const ANALYTICS_CACHE_TTL_SEC = 30;
 const COACHING_CACHE_TTL_SEC = 120;
