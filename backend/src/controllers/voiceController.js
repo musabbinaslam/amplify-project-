@@ -448,8 +448,10 @@ exports.handleDialStatus = async (req, res) => {
 /**
  * Handle call completion metadata from Twilio.
  *
- * DialCallStatus values from Twilio:
- *   'completed'  → agent answered and call ended normally
+ * DialCallStatus values from Twilio (Dial action callback):
+ *   'completed'  → dialed party connected and the dial ended normally
+ *   'answered'   → seen on ACA conference teardown after we force-complete the
+ *                  parent call; NOT a miss when the agent already bridged
  *   'busy'       → agent rejected the call via .reject()
  *   'no-answer'  → agent didn't pick up within the timeout
  *   'cancel'     → caller hung up before agent answered
@@ -465,8 +467,9 @@ exports.handleCallCompleted = async (req, res) => {
     // If the agent dial failed, wasn't answered, or agent rejected the call,
     // we must kick them offline. We no longer re-route the call; it will naturally drop.
     const MISSED_DIAL_STATUSES = ['busy', 'no-answer', 'failed', 'cancel', 'canceled', 'cancelled'];
-    const isRejectedOrMissed = MISSED_DIAL_STATUSES.includes(String(DialCallStatus || '').toLowerCase());
-    const isRerouteable = ['failed', 'no-answer', 'busy'].includes(String(DialCallStatus || '').toLowerCase());
+    const dialStatus = String(DialCallStatus || '').toLowerCase();
+    const isRejectedOrMissed = MISSED_DIAL_STATUSES.includes(dialStatus);
+    const isRerouteable = ['failed', 'no-answer', 'busy'].includes(dialStatus);
     
     let responseSent = false;
 
@@ -543,14 +546,17 @@ exports.handleCallCompleted = async (req, res) => {
             resolvedAgentId = null;
         } else if (resolvedAgentId) {
             let computedDuration = 0;
+            let activeRowForDuration = null;
+            let agentStateForStatus = null;
             try {
-                const activeRow = await agentManager.getActiveCall(resolvedAgentId);
-                if (activeRow && activeRow.startedAt) {
-                    const startMs = new Date(activeRow.startedAt).getTime();
+                activeRowForDuration = await agentManager.getActiveCall(resolvedAgentId);
+                if (activeRowForDuration && activeRowForDuration.startedAt) {
+                    const startMs = new Date(activeRowForDuration.startedAt).getTime();
                     if (Date.now() > startMs) {
                         computedDuration = Math.round((Date.now() - startMs) / 1000);
                     }
                 }
+                agentStateForStatus = await agentManager.getAgentState(resolvedAgentId);
             } catch (e) {
                 console.warn('[Router] Failed to compute duration fallback:', e.message);
             }
@@ -575,7 +581,43 @@ exports.handleCallCompleted = async (req, res) => {
                     }
                 }
 
-                const isCompleted = DialCallStatus === 'completed' || (!DialCallStatus && Number(effectiveDuration) > 0);
+                // Proof the agent actually bridged (not just reserved/ringing).
+                // call:owner is set only in confirmCallDelivered; active call + WRAP_UP
+                // remain after ACA agent-leg teardown / force-kill of the parent.
+                const activeMatchesCall = Boolean(
+                    activeRowForDuration && CallSid && (
+                        String(activeRowForDuration.callSid || '') === String(CallSid) ||
+                        String(activeRowForDuration.parentCallSid || '') === String(CallSid)
+                    ),
+                );
+                let bridgedOwner = false;
+                if (CallSid) {
+                    try {
+                        const owner = await redisClient.get(`call:owner:${CallSid}`);
+                        bridgedOwner = Boolean(owner && String(owner) === String(resolvedAgentId));
+                    } catch (ownerErr) {
+                        console.warn('[Twilio] call:owner lookup failed:', ownerErr.message);
+                    }
+                }
+                // Require call-scoped proof only (never promote on WRAP_UP alone).
+                const bridgedEvidence = bridgedOwner || activeMatchesCall;
+
+                // ACA conference force-kill often returns DialCallStatus=answered with no
+                // DialCallSid/Duration. Only promote answered→completed when bridged.
+                const isCompleted = dialStatus === 'completed'
+                    || (dialStatus === 'answered' && bridgedEvidence)
+                    || (!dialStatus && Number(effectiveDuration) > 0);
+
+                if (dialStatus === 'answered' && bridgedEvidence) {
+                    console.log(
+                        `[Twilio] DialCallStatus=answered treated as completed (bridged) for ${CallSid} — owner=${bridgedOwner} activeMatch=${activeMatchesCall} wrapUp=${agentStateForStatus?.status === 'WRAP_UP'}`,
+                    );
+                } else if (dialStatus === 'answered' && !bridgedEvidence) {
+                    console.log(
+                        `[Twilio] DialCallStatus=answered kept as missed (no bridge evidence) for ${CallSid}`,
+                    );
+                }
+
                 effectiveStatus = isCompleted ? 'completed' : 'missed';
             }
 
