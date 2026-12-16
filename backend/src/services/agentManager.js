@@ -5,7 +5,6 @@ const callTrace = require('./callTraceService');
 const POOL_SCAN_LIMIT = 50;
 const PRESENCE_FRESHNESS_MS = 120 * 1000;
 const WRAPUP_MAX_AGE_MS = 10 * 60 * 1000;  // 10 min — WRAP_UP must not last longer
-const INCALL_MAX_AGE_MS = 90 * 60 * 1000;  // 90 min — force-evict any zombie IN_CALL
 const RINGING_MAX_AGE_MS = 20 * 1000;       // dial timeout (20s) + buffer — stale RINGING cleanup
 const PENDING_CALL_TTL_SEC = 35;
 const VOICE_READY_KEY_PREFIX = 'agent:voice_ready:';
@@ -1193,8 +1192,9 @@ class AgentManager {
 
    /**
     * Sweeps the activecalls:data hash for orphaned entries — agents that have an
-    * active-call record but no live heartbeat key, OR whose call has exceeded the
-    * maximum allowed duration (zombie calls). Also enforces a WRAP_UP timeout.
+    * active-call record but no live heartbeat key. Also enforces a WRAP_UP timeout.
+    * Does NOT force-release live IN_CALL sessions by duration (long real calls
+    * keep a heartbeat; capping them confused live talk with ghost state).
     * Called by the server's periodic ghost cleanup job as a catch-all safety net.
     * Returns the number of orphaned entries that were evicted.
     */
@@ -1245,38 +1245,11 @@ class AgentManager {
                return;
             }
 
-            // ── Check 2: Zombie IN_CALL — heartbeat alive but call too long ──
-            // If a heartbeat exists but the call has been running for > INCALL_MAX_AGE_MS
-            // (e.g. 90 min), this is almost certainly a ghost (webhook delivery failed).
-            if (hb) {
-               let callRow = null;
-               try { callRow = JSON.parse(allCalls[agentId]); } catch { /* skip */ }
-               const startedAt = callRow?.startedAt ? new Date(callRow.startedAt).getTime() : 0;
-               if (startedAt > 0 && (now - startedAt) > INCALL_MAX_AGE_MS) {
-                  console.log(`[evictStaleActiveCalls] 🧟 Zombie IN_CALL (>${Math.round(INCALL_MAX_AGE_MS / 60000)}min) for agent: ${agentId} — force-releasing`);
-                  await Promise.all([
-                     redisClient.hDel('activecalls:data', agentId),
-                     redisClient.sRem('agents:busy', agentId),
-                     redisClient.sRem('agents:ringing', agentId),
-                  ]);
-                  if (agent?.campaignId) {
-                     const isPaused = await this.isAgentPaused(agentId);
-                     if (!isPaused) {
-                        await redisClient.zAdd(this.poolKey(agent.campaignId, agent.agencyId ?? null), { score: Date.now(), value: agentId });
-                     }
-                  }
-                  if (agent) {
-                     agent.status = 'AVAILABLE';
-                     agent.lastSeenAt = now.toString();
-                     await redisClient.hSet('agents:data', agentId, JSON.stringify(agent));
-                  }
-                  evicted += 1;
-                  this.markDiagnostic('ghostEvicted');
-               }
-               return; // heartbeat alive and not zombie — skip
-            }
+            // Heartbeat alive → treat as a live session (including long calls).
+            // Do not force-release by duration; admin force-release handles edge cases.
+            if (hb) return;
 
-            // ── Check 3: No heartbeat + not WRAP_UP → immediate ghost ─────────
+            // ── Check 2: No heartbeat + not WRAP_UP → immediate ghost ─────────
             await Promise.all([
                redisClient.hDel('activecalls:data', agentId),
                redisClient.sRem('agents:busy', agentId),
