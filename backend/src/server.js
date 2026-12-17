@@ -9,7 +9,6 @@ const Sentry = require('@sentry/node');
 
 const { connectRedis, redisClient } = require('./config/redis');
 const voiceRoutes = require('./routes/voiceRoutes');
-const webhookRoutes = require('./routes/webhookRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const userRoutes = require('./routes/userRoutes');
@@ -237,9 +236,6 @@ const startEngine = async () => {
 
   // Mount all voice routes (/token, /incoming-call, /call-completed, /logs)
   app.use('/api/voice', voiceRoutes);
-
-  // Mount webhook routes (/trackdrive)
-  app.use('/api/webhooks', webhookRoutes);
 
   // Mount Persona routes
   const personaRoutes = require('./routes/personaRoutes');
