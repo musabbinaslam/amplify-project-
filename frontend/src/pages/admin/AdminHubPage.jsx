@@ -97,8 +97,8 @@ export default function AdminHubPage() {
     liveAgents: null,
     available: null,
     liveCalls: null,
-    pendingContests: 0,
-    pendingAiFlags: 0,
+    pendingContests: null,
+    pendingAiFlags: null,
     callsToday: null,
     answerRate: null,
     billableRate: null,
@@ -112,35 +112,58 @@ export default function AdminHubPage() {
       setStatsLoading(true);
       try {
         const range = todayRangeInTz();
-        const [overview, contests, analytics, aiFlags] = await Promise.all([
+        const [overviewResult, contestsResult, analyticsResult, aiFlagsResult] = await Promise.allSettled([
           getAdminOverviewLite(),
           listAdminCallContests('pending', 50),
           getAdminAnalyticsBundle(range),
-          countAdminQaReviewsPending().catch(() => ({ pending: 0 })),
+          countAdminQaReviewsPending(),
         ]);
         if (cancelled) return;
-        const pool = overview?.pool || {};
-        const summary = analytics?.summary || {};
-        setStats({
-          liveAgents: overview?.totalAgents ?? 0,
-          available: Array.isArray(pool.available) ? pool.available.length : 0,
-          liveCalls: Array.isArray(overview?.liveCalls) ? overview.liveCalls.length : 0,
-          pendingContests: Array.isArray(contests?.contests) ? contests.contests.length : 0,
-          pendingAiFlags: Number(aiFlags?.pending || 0),
-          callsToday: summary.totalCalls ?? 0,
-          answerRate: Math.round((summary.answerRate || 0) * 100),
-          billableRate: Math.round((summary.billableRate || 0) * 100),
-          totalSignups: overview?.totalSignups ?? 0,
-          costToday: summary.totalCost ?? 0,
-        });
+        const next = {
+          liveAgents: null,
+          available: null,
+          liveCalls: null,
+          pendingContests: null,
+          pendingAiFlags: null,
+          callsToday: null,
+          answerRate: null,
+          billableRate: null,
+          totalSignups: null,
+          costToday: null,
+        };
+        if (overviewResult.status === 'fulfilled') {
+          const overview = overviewResult.value;
+          const pool = overview?.pool || {};
+          next.liveAgents = overview?.totalAgents ?? 0;
+          next.available = Array.isArray(pool.available) ? pool.available.length : 0;
+          next.liveCalls = Array.isArray(overview?.liveCalls) ? overview.liveCalls.length : 0;
+          next.totalSignups = overview?.totalSignups ?? 0;
+        }
+        if (contestsResult.status === 'fulfilled') {
+          const contests = contestsResult.value;
+          next.pendingContests = Array.isArray(contests?.contests) ? contests.contests.length : 0;
+        }
+        if (analyticsResult.status === 'fulfilled') {
+          const analytics = analyticsResult.value;
+          const summary = analytics?.summary || {};
+          next.callsToday = summary.totalCalls ?? 0;
+          next.answerRate = Math.round((summary.answerRate || 0) * 100);
+          next.billableRate = Math.round((summary.billableRate || 0) * 100);
+          next.costToday = summary.totalCost ?? 0;
+        }
+        if (aiFlagsResult.status === 'fulfilled') {
+          const aiFlags = aiFlagsResult.value;
+          next.pendingAiFlags = Number(aiFlags?.pending || 0);
+        }
+        setStats(next);
       } catch {
         if (!cancelled) {
           setStats({
             liveAgents: null,
             available: null,
             liveCalls: null,
-            pendingContests: 0,
-            pendingAiFlags: 0,
+            pendingContests: null,
+            pendingAiFlags: null,
             callsToday: null,
             answerRate: null,
             billableRate: null,
@@ -164,6 +187,7 @@ export default function AdminHubPage() {
     { key: 'live', label: 'Live agents', ...formatCount(stats.liveAgents) },
     { key: 'available', label: 'Available', ...formatCount(stats.available) },
     { key: 'calls', label: 'Live calls', ...formatCount(stats.liveCalls) },
+    { key: 'users', label: 'Total users', ...formatCount(stats.totalSignups) },
   ];
 
   const attentionItems = [
@@ -190,7 +214,6 @@ export default function AdminHubPage() {
     { key: 'answer', label: 'Answer', ...formatPercent(stats.answerRate) },
     { key: 'billable', label: 'Billable', ...formatPercent(stats.billableRate) },
     { key: 'cost', label: 'Cost', ...formatMoney(stats.costToday) },
-    { key: 'signups', label: 'Signups', ...formatCount(stats.totalSignups) },
   ];
 
   return (
