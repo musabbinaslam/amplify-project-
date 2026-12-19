@@ -47,7 +47,7 @@ const POOL_LABELS = {
   ringing: 'Ringing',
   wrap_up: 'Wrap Up',
   unknown: 'Unknown',
-  reserved: 'Available',
+  reserved: 'Reserved',
 };
 
 const STATUS_LABELS = {
@@ -56,7 +56,7 @@ const STATUS_LABELS = {
   RINGING: 'Ringing',
   WRAP_UP: 'Wrap Up',
   UNKNOWN: 'Unknown',
-  RESERVED: 'Available',
+  RESERVED: 'Reserved',
   PAUSED: 'Paused',
 };
 
@@ -64,8 +64,9 @@ const STATUS_LABELS = {
 const statusKey = (status) => {
   switch (status) {
     case 'AVAILABLE':
-    case 'RESERVED':
       return 'available';
+    case 'RESERVED':
+      return 'ringing';
     case 'IN_CALL':
       return 'incall';
     case 'RINGING':
@@ -365,8 +366,9 @@ export default function AdminLiveOpsPage() {
     return c;
   }, [agents]);
 
-  const availableCount = agents.filter((a) => a.status === 'AVAILABLE' || a.status === 'RESERVED').length;
-  const ringingCount = agents.filter((a) => a.status === 'RINGING').length;
+  const availableCount = counts.available;
+  const ringingCount = counts.ringing;
+  const reservedCount = agents.filter((a) => a.status === 'RESERVED').length;
   const busyCount = pool.busy?.length ?? 0;
   const totalAgents = overview?.totalAgents ?? 0;
 
@@ -527,7 +529,7 @@ export default function AdminLiveOpsPage() {
           label="Ringing"
           icon={PhoneIncoming}
           value={ringingCount}
-          foot={<span className={classes.kpiFootText}>Calls being offered now</span>}
+          foot={<span className={classes.kpiFootText}>{reservedCount > 0 ? `${reservedCount} reserved · calls being offered` : 'Calls being offered now'}</span>}
           tone="yellow"
           loading={firstLoad}
           variants={presets.child}
