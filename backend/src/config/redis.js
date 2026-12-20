@@ -260,8 +260,9 @@ let redisClient = applyRedisKeyPrefix(clientMock);
 
 const connectRedis = async () => {
     if (process.env.REDIS_URL) {
+        let client;
         try {
-            const client = createClient({
+            client = createClient({
                 url: process.env.REDIS_URL,
                 socket: {
                     tls: process.env.REDIS_URL.startsWith('rediss://'),
@@ -288,12 +289,24 @@ const connectRedis = async () => {
             console.log('✅ Connected to Upstash Redis');
             redisClient = applyRedisKeyPrefix(client);
         } catch (err) {
-            console.error('[Redis] Failed to connect to Upstash, falling back to mock:', err.message);
-            await clientMock.connect();
-            redisClient = applyRedisKeyPrefix(clientMock);
+            console.error('[Redis] Failed to connect to Upstash:', err.message);
+            if (client) {
+                if (typeof client.destroy === 'function') {
+                    client.destroy();
+                } else {
+                    await client.disconnect().catch(() => {});
+                }
+            }
+            throw err;
         }
     } else {
-        // Local dev — use in-memory mock
+        const requireRedis =
+            process.env.NODE_ENV === 'production'
+            || Number(process.env.PM2_INSTANCES || process.env.instances || 0) > 1;
+        if (requireRedis) {
+            throw new Error('REDIS_URL is required in production or multi-instance mode');
+        }
+        // Local single-process dev/test — use in-memory mock
         await clientMock.connect();
         redisClient = applyRedisKeyPrefix(clientMock);
     }
