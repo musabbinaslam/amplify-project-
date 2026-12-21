@@ -80,9 +80,25 @@ export const initializeTwilioDevice = async (passedIdentity, campaign, licensedS
     }
 
     // 1. Connect Socket.IO and validate session (Stage 1 — no pool entry yet)
-    const socket = io(API_URL());
+    const socket = io(API_URL(), {
+      auth: (cb) => {
+        const getIdToken = useAuthStore.getState().getIdToken;
+        Promise.resolve(typeof getIdToken === 'function' ? getIdToken() : '')
+          .then((token) => cb({ token: token || '' }))
+          .catch(() => cb({ token: '' }));
+      },
+    });
 
     await new Promise((resolve, reject) => {
+      let handshakeSettled = false;
+      const failHandshake = (err) => {
+        if (handshakeSettled) return;
+        handshakeSettled = true;
+        if (socket._heartbeatInterval) clearInterval(socket._heartbeatInterval);
+        socket.disconnect();
+        reject(err);
+      };
+
       socket.on('connect', () => {
         console.log('[Twilio] Socket connected:', socket.id);
         store.setSocket && store.setSocket(socket);
@@ -111,23 +127,24 @@ export const initializeTwilioDevice = async (passedIdentity, campaign, licensedS
       });
 
       // Stage 1 complete — balance OK, session stored, proceed to device init
-      socket.on('agent:live_pending', () => resolve());
+      socket.on('agent:live_pending', () => {
+        handshakeSettled = true;
+        resolve();
+      });
 
       // Backend rejected go_live (e.g. zero wallet balance)
       socket.on('agent:go_live_error', (data) => {
-        if (socket._heartbeatInterval) clearInterval(socket._heartbeatInterval);
-        socket.disconnect();
         const err = new Error(data?.message || 'Cannot go live. Please check your wallet balance.');
         err.code    = data?.code    || 'GO_LIVE_ERROR';
         err.balance = data?.balance ?? 0;
-        reject(err);
+        failHandshake(err);
       });
 
       socket.on('disconnect', () => {
         if (socket._heartbeatInterval) clearInterval(socket._heartbeatInterval);
       });
 
-      socket.on('connect_error', (err) => reject(err));
+      socket.on('connect_error', (err) => failHandshake(err));
     });
 
     // 2. Fetch Twilio access token from the backend
