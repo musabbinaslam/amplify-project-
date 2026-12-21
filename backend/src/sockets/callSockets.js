@@ -1,3 +1,4 @@
+const admin = require('../config/firebaseAdmin');
 const agentManager = require('../services/agentManager');
 const { redisClient } = require('../config/redis');
 const { getBalance } = require('../services/walletService');
@@ -15,6 +16,24 @@ function wantsPushPresence(payload) {
     return payload?.client === 'mobile' && payload?.presence === 'push';
 }
 
+async function authenticateCallSocket(socket, next) {
+    try {
+        if (!admin) return next(new Error('Auth service unavailable'));
+        const token = socket.handshake?.auth?.token
+            || socket.handshake?.query?.token
+            || (String(socket.handshake?.headers?.authorization || '').startsWith('Bearer ')
+                ? socket.handshake.headers.authorization.slice(7)
+                : '');
+        if (!token) return next(new Error('Missing auth token'));
+        const decoded = await admin.auth().verifyIdToken(String(token));
+        socket.uid = decoded.uid;
+        next();
+    } catch (err) {
+        console.warn('[CallSockets] handshake failed:', err.message);
+        next(new Error('Unauthorized'));
+    }
+}
+
 async function broadcastAgentCount(io) {
     if (typeof io.__lastAgentCount === 'undefined') io.__lastAgentCount = null;
     try {
@@ -30,14 +49,14 @@ async function broadcastAgentCount(io) {
 }
 
 exports.setupCallSockets = (io) => {
+    io.use(authenticateCallSocket);
     io.on('connection', (socket) => {
         console.log(`🔌 WebRTC Socket Connected: ${socket.id}`);
 
-        socket.on('notification:register', (payload = {}) => {
-            const uid = String(payload.uid || '').trim();
-            if (!uid) return;
-            socket.notificationUid = uid;
-            socketRegistry.joinAgent(socket, uid);
+        socket.on('notification:register', () => {
+            if (!socket.uid) return;
+            socket.notificationUid = socket.uid;
+            socketRegistry.joinAgent(socket, socket.uid);
         });
 
         socket.on('notification:unregister', () => {
@@ -47,8 +66,8 @@ exports.setupCallSockets = (io) => {
         });
 
         socket.on('agent:go_live', async (payload) => {
-            const { agentId, campaign, sessionId } = payload;
-            const identity = agentId || socket.id;
+            const { campaign, sessionId } = payload;
+            const identity = socket.uid;
             const safeSessionId = String(sessionId || `${identity}-${Date.now()}`).trim();
 
             try {
@@ -282,7 +301,7 @@ exports.setupCallSockets = (io) => {
         // in the pool through push presence. On return the app re-attaches here
         // instead of going live again (which would reset its place in the queue).
         socket.on('agent:resume', async (payload = {}) => {
-            const agentId = String(payload.agentId || '').trim();
+            const agentId = String(socket.uid || '').trim();
             const sessionId = String(payload.sessionId || '').trim();
             const fail = (reason) => socket.emit('agent:resume_failed', { reason });
             if (!agentId || !sessionId) return fail('invalid');
@@ -315,7 +334,7 @@ exports.setupCallSockets = (io) => {
         });
 
         const handleCallDelivered = async (payload = {}) => {
-            const agentId = String(payload.agentId || socket.agentId || '').trim();
+            const agentId = String(socket.agentId || socket.uid || '').trim();
             if (!agentId) return;
             try {
                 await agentManager.confirmCallDelivered(agentId, {
@@ -329,8 +348,8 @@ exports.setupCallSockets = (io) => {
             }
         };
 
-        socket.on('agent:call_incoming', async (payload = {}) => {
-            const agentId = String(payload.agentId || socket.agentId || '').trim();
+        socket.on('agent:call_incoming', async () => {
+            const agentId = String(socket.agentId || socket.uid || '').trim();
             if (agentId) {
                 try {
                     await agentManager.setAgentRinging(agentId);
@@ -343,7 +362,7 @@ exports.setupCallSockets = (io) => {
         socket.on('agent:call_accepted', handleCallDelivered);
 
         socket.on('agent:heartbeat', async (payload) => {
-            const identity = payload?.agentId || socket.agentId;
+            const identity = socket.agentId || socket.uid;
             const sessionFromClient = String(payload?.sessionId || '').trim();
             if (identity) {
                 const out = await agentManager.touchHeartbeat(
@@ -413,7 +432,7 @@ exports.setupCallSockets = (io) => {
             }
             // Mobile app on a fresh socket (the old one died in the background): it can
             // still end its own push-presence session by naming it exactly.
-            const agentId = String(payload?.agentId || '').trim();
+            const agentId = String(socket.uid || '').trim();
             const sessionId = String(payload?.sessionId || '').trim();
             if (!agentId || !sessionId) return;
             try {
@@ -456,3 +475,5 @@ exports.setupCallSockets = (io) => {
         });
     });
 };
+
+exports.authenticateCallSocket = authenticateCallSocket;

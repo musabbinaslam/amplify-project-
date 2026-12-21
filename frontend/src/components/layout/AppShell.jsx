@@ -139,9 +139,15 @@ const AppShell = () => {
     import('socket.io-client').then(({ io }) => {
       if (cancelled) return;
 
-      socketInstance = io(getApiBaseUrl());
+      socketInstance = io(getApiBaseUrl(), {
+        auth: (cb) => {
+          Promise.resolve(typeof getIdToken === 'function' ? getIdToken() : '')
+            .then((token) => cb({ token: token || '' }))
+            .catch(() => cb({ token: '' }));
+        },
+      });
       const registerSocket = () => {
-        socketInstance.emit('notification:register', { uid: user.uid });
+        socketInstance.emit('notification:register');
       };
       if (socketInstance.connected) registerSocket();
       socketInstance.on('connect', registerSocket);
@@ -260,7 +266,7 @@ const AppShell = () => {
         socketInstance.disconnect();
       }
     };
-  }, [user?.uid, user?.role]);
+  }, [user?.uid, user?.role, getIdToken]);
 
   useEffect(() => {
     if (!user?.uid) return undefined;
