@@ -13,6 +13,7 @@ import useSupportChatStore, { deskUnreadFromConversation } from '../../store/use
 import useSupportDeskStore from '../../store/useSupportDeskStore';
 import { useUIStore } from '../../store/uiStore';
 import { getApiBaseUrl } from '../../config/apiBase';
+import { socketAuth, retryRefusedHandshake } from '../../services/socketAuth';
 import {
   getMaintenanceState,
   getMyNotifications,
@@ -139,7 +140,8 @@ const AppShell = () => {
     import('socket.io-client').then(({ io }) => {
       if (cancelled) return;
 
-      socketInstance = io(getApiBaseUrl());
+      socketInstance = io(getApiBaseUrl(), { auth: socketAuth });
+      retryRefusedHandshake(socketInstance, () => !cancelled);
       const registerSocket = () => {
         socketInstance.emit('notification:register', { uid: user.uid });
       };

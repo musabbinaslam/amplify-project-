@@ -1,18 +1,27 @@
 import { io, type Socket } from 'socket.io-client';
+import { getIdToken } from '@/lib/api';
 import { API_URL, DEMO } from '@/lib/config';
 
 /**
  * The one Socket.IO connection to the backend's default namespace. It carries
  * both app-wide events (notifications, wallet) and the calling session, so it
  * stays up whenever the user is signed in and the app is in the foreground.
+ *
+ * The server checks a fresh Firebase ID token on every (re)connect and treats the
+ * socket as that user, whatever ids a payload carries.
  */
-export type AppSocket = Pick<Socket, 'on' | 'off' | 'once' | 'emit' | 'connect' | 'disconnect'> & { connected: boolean };
+export type AppSocket = Pick<Socket, 'on' | 'off' | 'once' | 'emit' | 'connect' | 'disconnect'> & {
+  connected: boolean;
+  /** False once the server refused the handshake (or after `disconnect()`): Socket.IO has stopped retrying. */
+  active: boolean;
+};
 
 type Listener = (...args: any[]) => void;
 
 /** Stand-in for sample-data mode: answers the go-live handshake locally. */
 class DemoSocket {
   connected = false;
+  active = false;
   private listeners = new Map<string, Set<Listener>>();
 
   on(event: string, cb: Listener) {
@@ -44,6 +53,7 @@ class DemoSocket {
   connect() {
     if (!this.connected) {
       this.connected = true;
+      this.active = true;
       this.fire('connect', undefined, 50);
       this.fire('stats:agent_count', 14, 400);
     }
@@ -51,6 +61,7 @@ class DemoSocket {
   }
   disconnect() {
     this.connected = false;
+    this.active = false;
     return this;
   }
 }
@@ -61,7 +72,17 @@ export function getSocket(): AppSocket {
   if (!socket) {
     socket = DEMO
       ? (new DemoSocket() as unknown as AppSocket)
-      : (io(API_URL, { autoConnect: false, transports: ['websocket', 'polling'], reconnectionDelayMax: 5000 }) as AppSocket);
+      : (io(API_URL, {
+          autoConnect: false,
+          transports: ['websocket', 'polling'],
+          reconnectionDelayMax: 5000,
+          // Callback form: asked again on each reconnect, so an expired token is never reused.
+          auth: (cb) => {
+            getIdToken()
+              .then((token) => cb({ token: token ?? '' }))
+              .catch(() => cb({ token: '' }));
+          },
+        }) as AppSocket);
   }
   return socket;
 }

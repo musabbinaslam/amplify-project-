@@ -6,6 +6,10 @@
  *   node scripts/load_test_sockets.js --url http://localhost:3001 --clients 500 --duration 120
  *   node scripts/load_test_sockets.js --url https://api.callsflow.io --clients 1000 --duration 120
  *
+ * These clients use made-up user ids and send no Firebase ID token, so the target
+ * server must be started with SOCKET_AUTH_MODE=log (see .env.example) or every
+ * connection is refused. Use a staging server for that, not production.
+ *
  * Pass criteria (see deploy/OPS_RUNBOOK.md):
  *   - High connect success (≥99% target)
  *   - Low unexpected disconnect rate during the hold window

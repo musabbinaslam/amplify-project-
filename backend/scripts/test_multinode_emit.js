@@ -11,6 +11,9 @@
  *        REDIS_URL=... PORT=3001 node src/server.js
  *        REDIS_URL=... PORT=3002 node src/server.js
  *
+ *      The test client uses a made-up uid and sends no Firebase ID token, so start
+ *      those processes with SOCKET_AUTH_MODE=log (local or staging only).
+ *
  *   3. Run this script (from backend/):
  *
  *        node scripts/test_multinode_emit.js

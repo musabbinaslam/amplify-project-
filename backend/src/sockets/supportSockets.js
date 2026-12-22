@@ -2,6 +2,7 @@ const admin = require('../config/firebaseAdmin');
 const { getUserDoc } = require('../services/userDataService');
 const supportConversationService = require('../services/supportConversationService');
 const { isSupportStaffRole } = require('../middleware/requireSupportOrAdmin');
+const { handshakeToken } = require('./socketAuth');
 
 let nsp = null;
 
@@ -35,13 +36,9 @@ function getStaffOnlineCount() {
 async function authenticateSocket(socket, next) {
   try {
     if (!admin) return next(new Error('Auth service unavailable'));
-    const token = socket.handshake?.auth?.token
-      || socket.handshake?.query?.token
-      || (String(socket.handshake?.headers?.authorization || '').startsWith('Bearer ')
-        ? socket.handshake.headers.authorization.slice(7)
-        : '');
+    const token = handshakeToken(socket);
     if (!token) return next(new Error('Missing auth token'));
-    const decoded = await admin.auth().verifyIdToken(String(token));
+    const decoded = await admin.auth().verifyIdToken(token);
     const doc = await getUserDoc(decoded.uid);
     socket.uid = decoded.uid;
     socket.role = doc?.role || 'agent';

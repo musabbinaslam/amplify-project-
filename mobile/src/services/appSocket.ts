@@ -14,7 +14,19 @@ export function startAppSocket(uid: string) {
   stopAppSocket();
   const socket = getSocket();
 
+  // The server joins this socket to the signed-in user's room from its ID token;
+  // the uid is sent only so a mismatch (stale sign-in) is refused rather than silent.
   const register = () => socket.emit('notification:register', { uid });
+  // Socket.IO does not retry a handshake the server refused (for example the token
+  // could not be refreshed at that moment), so retry here while this session runs.
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  const onConnectError = () => {
+    if (socket.active || retry) return; // network error: Socket.IO is already retrying
+    retry = setTimeout(() => {
+      retry = null;
+      if (!socket.connected && !socket.active) socket.connect();
+    }, 5000);
+  };
   const onNotification = (row: { title?: string; priority?: string }) => {
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
     if (row?.title) toast.info(row.title);
@@ -29,6 +41,7 @@ export function startAppSocket(uid: string) {
   const onRestart = (data: { message?: string }) => toast.info(data?.message ?? 'CallsFlow is restarting. You may need to go live again.');
 
   socket.on('connect', register);
+  socket.on('connect_error', onConnectError);
   socket.on('notification:new', onNotification);
   socket.on('notification:updated', refreshNotifications);
   socket.on('notification:removed', refreshNotifications);
@@ -52,6 +65,8 @@ export function startAppSocket(uid: string) {
   stop = () => {
     socket.emit('notification:unregister');
     socket.off('connect', register);
+    socket.off('connect_error', onConnectError);
+    if (retry) clearTimeout(retry);
     socket.off('notification:new', onNotification);
     socket.off('notification:updated', refreshNotifications);
     socket.off('notification:removed', refreshNotifications);

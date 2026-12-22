@@ -5,6 +5,7 @@ import { getAudioSettingsSnapshot, useAudioSettingsStore } from '../store/audioS
 import { getApiBaseUrl } from '../config/apiBase';
 import { io } from 'socket.io-client';
 import { apiFetch } from './apiClient';
+import { socketAuth, retryRefusedHandshake } from './socketAuth';
 
 const API_URL = () => getApiBaseUrl();
 const HEARTBEAT_INTERVAL_MS = 10000;
@@ -80,7 +81,10 @@ export const initializeTwilioDevice = async (passedIdentity, campaign, licensedS
     }
 
     // 1. Connect Socket.IO and validate session (Stage 1 — no pool entry yet)
-    const socket = io(API_URL());
+    // The server identifies the agent from this ID token, not from ids in payloads.
+    const socket = io(API_URL(), { auth: socketAuth });
+    // Only once this socket is the dialer's live one (set on first connect below).
+    retryRefusedHandshake(socket, () => useDialerStore.getState().socket === socket);
 
     await new Promise((resolve, reject) => {
       socket.on('connect', () => {
