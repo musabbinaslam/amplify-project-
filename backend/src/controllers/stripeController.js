@@ -4,6 +4,8 @@ const referralService = require('../services/referralService');
 const admin = require('../config/firebaseAdmin');
 const { getDb } = require('../config/firestoreDb');
 
+const { appReturnUrl } = require('../utils/mobileApp');
+
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 /**
@@ -14,6 +16,10 @@ exports.createCheckout = async (req, res) => {
   if (!stripe) return res.status(503).json({ error: 'Stripe not configured' });
 
   const { amountCents } = req.body;
+  // The native app returns through /api/public/app-return, which reopens the app.
+  const returnBase = req.body.client === 'mobile'
+    ? appReturnUrl(req, 'billing')
+    : `${CLIENT_URL}/app/billing`;
   if (!amountCents || typeof amountCents !== 'number' || amountCents < 100) {
     return res.status(400).json({ error: 'Invalid amount' });
   }
@@ -80,8 +86,8 @@ exports.createCheckout = async (req, res) => {
         discountSavedCents: String(discountSavedCents),
         discountPercent: String(discountPercent),
       },
-      success_url: `${CLIENT_URL}/app/billing?payment=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${CLIENT_URL}/app/billing?payment=cancelled`,
+      success_url: `${returnBase}?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${returnBase}?payment=cancelled`,
     });
 
     res.json({ url: session.url, discountApplied: referralDiscountApplied, discountPercent, originalAmountCents: amountCents, chargedAmountCents: finalAmountCents });
