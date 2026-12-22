@@ -24,7 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: 'CallsFlow',
     slug: 'callsflow',
-    owner: process.env.EXPO_OWNER || undefined,
+    owner: process.env.EXPO_OWNER || config.owner,
     version: '1.0.0',
     scheme,
     orientation: 'portrait',
@@ -80,8 +80,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
     ],
     experiments: { typedRoutes: false },
+    // `eas init` saves the project ID into app.json; EAS_PROJECT_ID overrides it.
     extra: {
-      eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
+      ...config.extra,
+      eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : config.extra?.eas,
     },
   };
 };
