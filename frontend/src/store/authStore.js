@@ -77,6 +77,22 @@ async function loadUserRole(uid) {
       onboardingCompleted: isProfileOnboarded(profile, role),
     };
   } catch {
+    const current = useAuthStore.getState().user;
+    if (current?.uid === uid && current.role) {
+      return {
+        role: current.role,
+        agencyRole: current.agencyRole,
+        agencyId: current.agencyId,
+        agencyStatus: current.agencyStatus,
+        agencyName: current.agencyName,
+        agencyRejectReason: current.agencyRejectReason,
+        flagged: current.flagged,
+        flagReason: current.flagReason,
+        acceptedTermsVersion: current.acceptedTermsVersion,
+        personaStatus: current.personaStatus,
+        onboardingCompleted: current.onboardingCompleted,
+      };
+    }
     return {
       role: 'agent',
       agencyRole: null,
@@ -508,10 +524,13 @@ const useAuthStore = create((set, get) => {
     refreshUserRole: async () => {
       const currentUser = auth.currentUser;
       if (!currentUser) return;
-      const roleFields = await loadUserRole(currentUser.uid);
-      set((state) => ({
-        user: state.user ? { ...state.user, ...roleFields } : null,
-      }));
+      const uid = currentUser.uid;
+      const roleFields = await loadUserRole(uid);
+      set((state) => (
+        state.user?.uid === uid
+          ? { user: { ...state.user, ...roleFields } }
+          : state
+      ));
     },
 
     /** Update a single field on the user object (used by real-time socket events). */
