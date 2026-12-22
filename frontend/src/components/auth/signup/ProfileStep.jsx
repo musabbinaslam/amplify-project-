@@ -85,7 +85,7 @@ export default function ProfileStep({ form, update, errors }) {
       <div className={s.fieldGroup}>
         <div className={flow.labelRow}>
           <label className={s.label} htmlFor={FIELD_IDS.weeklySpend}>
-            Weekly lead spend
+            Weekly call spend
             <span className={s.required}>*</span>
           </label>
           <FieldError id={`${FIELD_IDS.weeklySpend}-error`} message={errors.weeklySpend} />
