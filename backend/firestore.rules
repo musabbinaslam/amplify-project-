@@ -1,22 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Deny everything by default.
+    // No client access at all. The web and mobile apps use Firebase only to sign in;
+    // every read and write goes through the backend API, whose Admin SDK is not
+    // subject to these rules.
+    //
+    // Do not add a blanket "users can write their own document" rule here: the
+    // backend trusts fields on users/{uid} (role, wallet, flagged, personaStatus,
+    // agencyId and agency status, referral and billing data), so a client that could
+    // write its own document could make itself an admin or edit its balance.
+    // If a client ever needs direct access, allow reads only, or allow-list the exact
+    // harmless fields with request.resource.data.diff(resource.data).affectedKeys().hasOnly([...]).
     match /{document=**} {
       allow read, write: if false;
-    }
-
-    // Users can access only their own document subtree.
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      match /{subPath=**} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
-      }
-    }
-
-    // Admin-only data guard. Requires custom claim `admin: true`.
-    match /admin/{docId} {
-      allow read, write: if request.auth != null && request.auth.token.admin == true;
     }
   }
 }
