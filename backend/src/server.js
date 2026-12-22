@@ -27,9 +27,6 @@ const { globalRateLimiter } = require('./middleware/security');
 const { requestTiming } = require('./middleware/requestTiming');
 const { verifyMailer } = require('./config/mailer');
 
-// QA insight runner — in-process async, no Redis queue needed
-require('./queues/qaQueue');
-
 const app = express();
 const server = http.createServer(app);
 // Keep-alive slightly above typical reverse-proxy idle timeouts to avoid ERR_CONNECTION_CLOSED.
