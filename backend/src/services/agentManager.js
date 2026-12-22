@@ -673,6 +673,58 @@ class AgentManager {
    }
 
    /**
+    * RESERVED / AVAILABLE → RINGING: the agent's device is ringing for the dial in flight.
+    *
+    * Two signals arrive for the same dial and either may come first or alone: Twilio's
+    * dial-status `ringing` callback, and the client's own `agent:call_incoming` (a locked
+    * phone woken by push has no socket, so only Twilio reports it). Idempotent.
+    *
+    * Only acts while a dial is in flight for this agent, i.e. `agent:pendingcall:{id}`
+    * exists (written when the router locks the agent, rewritten by markAgentDialing).
+    * That record is also the clock the stale-RINGING sweep reads, so a ringing agent
+    * always has one and no second timestamp is kept. Without the check, a ring event
+    * that arrives after the agent was released (Twilio callbacks are not ordered), or a
+    * socket event naming someone else's id, would pull an idle agent out of the pool.
+    *
+    * AVAILABLE is accepted because agents:data.status can lag the sets (heartbeats
+    * rewrite the whole record) and because going live again mid-dial puts the agent
+    * back in the pool while their device still rings. Either way the agent leaves the
+    * pool here, so a ringing agent is never offered a second call.
+    *
+    * @returns {Promise<boolean>} true when the agent is RINGING after the call
+    */
+   async setAgentRinging(agentId) {
+      if (!agentId) return false;
+      const canRing = (state) => ['RESERVED', 'AVAILABLE', 'RINGING'].includes(state?.status);
+
+      const data = await this.getAgentState(agentId);
+      if (!canRing(data)) return false; // offline, IN_CALL or WRAP_UP
+
+      // Set membership is the ground truth for "on a call"; status may be stale.
+      if (await redisClient.sIsMember('agents:busy', agentId)) return false;
+      if (await this.getActiveCall(agentId)) return false;
+      if (!(await this.getPendingCall(agentId))) return false;
+
+      // Ringing first, then out of the pool: the router skips anyone in agents:ringing,
+      // so there is no moment at which the agent is routable.
+      await redisClient.sAdd('agents:ringing', agentId);
+      if (data.campaignId) {
+         await redisClient.zRem(this.poolKeyForAgentData(data) || this.poolKey(data.campaignId, data.agencyId), agentId);
+      }
+      if (data.status === 'RINGING') return true;
+
+      // Re-read before writing: the call may have been answered or released meanwhile.
+      const fresh = await this.getAgentState(agentId);
+      if (!canRing(fresh)) return false;
+      if (fresh.status !== 'RINGING') {
+         fresh.status = 'RINGING';
+         await redisClient.hSet('agents:data', agentId, JSON.stringify(fresh));
+         console.log(`[Router] 🔔 Agent ${agentId} is RINGING`);
+      }
+      return true;
+   }
+
+   /**
     * Browser confirmed Twilio delivered the incoming leg — now mark IN_CALL for dashboards.
     */
    async confirmCallDelivered(agentId, payload = {}) {
