@@ -8,6 +8,19 @@ const WRAPUP_MAX_AGE_MS = 10 * 60 * 1000;  // 10 min — WRAP_UP must not last l
 const RINGING_MAX_AGE_MS = 20 * 1000;       // dial timeout (20s) + buffer — stale RINGING cleanup
 const PENDING_CALL_TTL_SEC = 35;
 const VOICE_READY_KEY_PREFIX = 'agent:voice_ready:';
+// Mobile agents receive calls by push (CallKit / FCM), so their socket dies whenever the
+// phone locks. Members of this sorted set (score = expiry in epoch ms) are kept present
+// by the server-side keeper instead of by socket heartbeats.
+const PUSH_PRESENCE_KEY = 'agents:push_presence';
+const PUSH_PRESENCE_DEFAULT_SECONDS = 4 * 60 * 60;
+const PUSH_PRESENCE_MIN_SECONDS = 5 * 60;
+const PUSH_PRESENCE_LIMIT_SECONDS = 12 * 60 * 60;
+
+function pushPresenceMaxSeconds() {
+   const raw = Number(process.env.MOBILE_PUSH_PRESENCE_MAX_SECONDS);
+   if (!Number.isFinite(raw) || raw <= 0) return PUSH_PRESENCE_DEFAULT_SECONDS;
+   return Math.min(PUSH_PRESENCE_LIMIT_SECONDS, Math.max(PUSH_PRESENCE_MIN_SECONDS, Math.floor(raw)));
+}
 
 /**
  * AgentManager — Per-Campaign Sorted Set Routing
@@ -156,6 +169,83 @@ class AgentManager {
       return Boolean(await redisClient.get(this.voiceReadyKey(agentId)));
    }
 
+   // ─── Push presence (mobile app) ───────────────────────────────────────────
+   /**
+    * Marks a registered agent as push-reachable until the expiry. Returns the expiry
+    * (epoch ms), or null when the agent is not registered under that session.
+    */
+   async enablePushPresence(agentId, sessionId = null) {
+      if (!agentId) return null;
+      const data = await this.getAgentState(agentId);
+      if (!data) return null;
+      if (sessionId && data.sessionId && String(data.sessionId) !== String(sessionId)) return null;
+      const expiresAt = Date.now() + pushPresenceMaxSeconds() * 1000;
+      await redisClient.zAdd(PUSH_PRESENCE_KEY, { score: expiresAt, value: agentId });
+      return expiresAt;
+   }
+
+   async clearPushPresence(agentId) {
+      if (!agentId) return;
+      await redisClient.zRem(PUSH_PRESENCE_KEY, agentId);
+   }
+
+   /** Expiry (epoch ms) while the agent is under unexpired push presence, else null. */
+   async getPushPresenceExpiry(agentId) {
+      if (!agentId) return null;
+      const score = await redisClient.zScore(PUSH_PRESENCE_KEY, agentId);
+      if (score == null) return null;
+      const expiresAt = Number(score);
+      return Number.isFinite(expiresAt) && expiresAt > Date.now() ? expiresAt : null;
+   }
+
+   /**
+    * Server-side heartbeat for one push-presence agent. Returns true when the agent
+    * is still covered and was refreshed; false when it is not covered (never was,
+    * expired, or its registration is gone), in which case the marker is dropped.
+    */
+   async refreshPushPresence(agentId, ttlSec = 45) {
+      const expiresAt = await this.getPushPresenceExpiry(agentId);
+      if (!expiresAt) {
+         await this.clearPushPresence(agentId);
+         return false;
+      }
+      const out = await this.touchHeartbeat(agentId, null, ttlSec);
+      if (!out?.ok) {
+         await this.clearPushPresence(agentId);
+         return false;
+      }
+      await this.setVoiceReady(agentId, out.sessionId, ttlSec);
+      return true;
+   }
+
+   /**
+    * One keeper pass: refresh every unexpired push-presence agent and take the
+    * expired ones offline. Returns the ids that were removed.
+    */
+   async sweepPushPresence(ttlSec = 45) {
+      const now = Date.now();
+      const expiredIds = await redisClient.zRangeByScore(PUSH_PRESENCE_KEY, 0, now);
+      const removed = [];
+      for (const agentId of expiredIds || []) {
+         await this.clearPushPresence(agentId);
+         const state = await this.getAgentState(agentId);
+         if (!state) continue;
+         // Never pull an agent out from under a live call; the next pass retries.
+         if (['IN_CALL', 'RINGING', 'RESERVED'].includes(state.status) || await this.getActiveCall(agentId)) {
+            await redisClient.zAdd(PUSH_PRESENCE_KEY, { score: now + 60 * 1000, value: agentId });
+            await this.refreshPushPresence(agentId, ttlSec);
+            continue;
+         }
+         await this.removeAgent(agentId, state.sessionId || null);
+         removed.push(agentId);
+      }
+      const liveIds = await redisClient.zRangeByScore(PUSH_PRESENCE_KEY, now + 1, '+inf');
+      for (const agentId of liveIds || []) {
+         await this.refreshPushPresence(agentId, ttlSec);
+      }
+      return removed;
+   }
+
    async validateAgentPresence(campaignId, id, options = {}) {
       const routeAgencyId = normalizeAgencyId(options.agencyId);
       const heartbeat = await redisClient.get(`agent:heartbeat:${id}`);
@@ -242,6 +332,7 @@ class AgentManager {
       // Also clear any orphaned active-call record from a prior session so the
       // agent never starts a new session already showing as IN_CALL.
       await redisClient.hDel('activecalls:data', agentId);
+      await this.clearPushPresence(agentId);
 
       const campaign = payload.campaign || payload.campaignId || 'fe_transfers';
       const licensedStates = payload.licensedStates || [];
@@ -256,6 +347,7 @@ class AgentManager {
          licensedStates: JSON.stringify(licensedStates),
          status: 'AVAILABLE',
          sessionId,
+         client: payload.client === 'mobile' ? 'mobile' : 'web',
          joinedAt: now,
          lastSeenAt: now,
          lastHeartbeatAt: now,
@@ -295,6 +387,7 @@ class AgentManager {
       await redisClient.del(`agent:heartbeat:${agentId}`);
       await this.clearVoiceReady(agentId);
       await redisClient.zRem('agents:heartbeats', agentId);
+      await this.clearPushPresence(agentId);
       await redisClient.sRem('agents:ringing', agentId);
       await redisClient.sRem('agents:busy', agentId);
       // Clear any stale active-call record so a logged-out agent
