@@ -69,19 +69,8 @@ function forceReleaseQaAudioJob(reason = 'force') {
   console.warn(`[QA] Job lock force-released (${reason}${prev ? `, was: ${prev}` : ''})`);
 }
 
-function getQaAudioJobLockStatus() {
-  return {
-    running: isQaAudioJobRunning(),
-    label: qaAudioJobLabel,
-    acquiredAt: qaAudioJobAcquiredAt || null,
-    heldMs: qaAudioJobAcquiredAt ? Date.now() - qaAudioJobAcquiredAt : 0,
-  };
-}
-
 module.exports = {
   isQaAudioJobRunning,
   tryAcquireQaAudioJob,
   releaseQaAudioJob,
-  forceReleaseQaAudioJob,
-  getQaAudioJobLockStatus,
 };
