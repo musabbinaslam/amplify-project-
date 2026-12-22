@@ -43,6 +43,9 @@ function readinessCopy(status) {
   if (status.state === 'no_rules') {
     return { tone: 'warn', label: 'No rules', Icon: AlertTriangle };
   }
+  if (status.state === 'unreachable') {
+    return { tone: 'bad', label: 'Unavailable', Icon: AlertTriangle };
+  }
   if ((status.counts?.pending || 0) > 0) {
     return { tone: 'flag', label: 'Action', Icon: Flag };
   }
@@ -63,12 +66,7 @@ export default function QaAiStatusBanner({ fetchStatus, pollMs = 8000, onStatus,
       setStatus(out || null);
       onStatus?.(out || null);
     } catch {
-      setStatus((prev) => prev || {
-        state: 'idle',
-        geminiConfigured: false,
-        activeRuleCount: 0,
-        counts: {},
-      });
+      setStatus((prev) => ({ ...(prev || {}), state: 'unreachable' }));
     }
   }, [fetchStatus, onStatus]);
 
