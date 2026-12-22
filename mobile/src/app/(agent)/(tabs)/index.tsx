@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { ChevronRight, MessageCircle, Phone, Power, ShieldAlert, ShieldCheck } from 'lucide-react-native';
@@ -10,7 +10,7 @@ import { agencyGate, personaVerified, useAuth } from '@/store/auth';
 import { useDialer } from '@/store/dialer';
 import { toast } from '@/store/toast';
 import { goLive, goOffline } from '@/services/voice/session';
-import { useTodayStats } from '@/features/shared/queries';
+import { useCampaigns, useTodayStats } from '@/features/shared/queries';
 import { BrandHeader, PulseRings, callTitle, useElapsed } from '@/features/call/parts';
 
 /** Calls tab: go live, see the live session, or learn why going live is blocked. */
@@ -18,7 +18,19 @@ export default function CallsTab() {
   const profile = useAuth((s) => s.profile);
   const { callState, campaign, licensedStates, wentLiveAt, notice, incoming, pendingDisposition, liveAgents } = useDialer();
   const today = useTodayStats();
+  const campaigns = useCampaigns();
   const [busy, setBusy] = useState(false);
+
+  // The remembered campaign may be out of date: refresh its price and buffer, and drop it if it can no longer be used.
+  useEffect(() => {
+    if (callState !== 'offline' || !campaign || !campaigns.data) return;
+    const fresh = campaigns.data.find((c) => c.id === campaign.id);
+    if (!fresh || fresh.paused || fresh.locked || fresh.acaTransferEnabled) {
+      useDialer.getState().set({ campaign: null, notice: { code: 'CAMPAIGN_UNAVAILABLE', message: `${campaign.label} is not available right now. Choose a campaign to go live.` } });
+    } else if (fresh.price !== campaign.price || fresh.buffer !== campaign.buffer || fresh.label !== campaign.label) {
+      useDialer.getState().set({ campaign: fresh });
+    }
+  }, [callState, campaign, campaigns.data]);
   const elapsed = useElapsed(callState === 'offline' || callState === 'connecting' ? null : wentLiveAt);
 
   if (profile?.flagged) return <Flagged reason={profile.flagReason} />;

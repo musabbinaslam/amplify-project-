@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import {
   GoogleAuthProvider,
@@ -57,6 +58,13 @@ const toSessionUser = (u: User): SessionUser => ({
   hasGoogle: u.providerData.some((p) => p.providerId === 'google.com'),
 });
 
+const DEMO_SIGNED_OUT_KEY = 'callsflow:demo-signed-out';
+
+async function demoSignIn(set: (partial: Partial<AuthState>) => void) {
+  await AsyncStorage.removeItem(DEMO_SIGNED_OUT_KEY).catch(() => {});
+  set({ status: 'signedIn', user: demoUser, profile: demoProfile });
+}
+
 export const useAuth = create<AuthState>((set, get) => ({
   status: 'loading',
   user: null,
@@ -66,7 +74,10 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   init: () => {
     if (DEMO) {
-      set({ status: 'signedIn', user: demoUser, profile: demoProfile });
+      // Sample data: signing out and back in works, with no real account behind it.
+      AsyncStorage.getItem(DEMO_SIGNED_OUT_KEY)
+        .catch(() => null)
+        .then((flag) => set(flag === '1' ? { status: 'signedOut', user: null, profile: null } : { status: 'signedIn', user: demoUser, profile: demoProfile }));
       return () => {};
     }
     let unsubscribe = () => {};
@@ -82,6 +93,8 @@ export const useAuth = create<AuthState>((set, get) => ({
           }
           set({ user: toSessionUser(fbUser) });
           await get().refreshProfile();
+          // The account may have been signed out (or removed) while its profile was loading.
+          if (auth.currentUser?.uid !== fbUser.uid) return;
           set({ status: 'signedIn' });
         });
       })
@@ -93,11 +106,13 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signIn: async (email, password) => {
+    if (DEMO) return demoSignIn(set);
     const auth = await getFirebaseAuth();
     await signInWithEmailAndPassword(auth, email.trim(), password);
   },
 
   signUp: async (email, password, fullName) => {
+    if (DEMO) return demoSignIn(set);
     const auth = await getFirebaseAuth();
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
     await updateProfile(cred.user, { displayName: fullName.trim() });
@@ -106,6 +121,10 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signInWithGoogle: async (idToken, mode) => {
+    if (DEMO) {
+      await demoSignIn(set);
+      return { isNewUser: false };
+    }
     const auth = await getFirebaseAuth();
     const result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
     const isNewUser = Boolean(getAdditionalUserInfo(result)?.isNewUser);
@@ -118,7 +137,12 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
-    if (DEMO) return;
+    if (DEMO) {
+      await AsyncStorage.setItem(DEMO_SIGNED_OUT_KEY, '1').catch(() => {});
+      queryClient.clear();
+      set({ status: 'signedOut', user: null, profile: null });
+      return;
+    }
     const auth = await getFirebaseAuth();
     await firebaseSignOut(auth);
   },

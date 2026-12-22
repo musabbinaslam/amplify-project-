@@ -223,6 +223,26 @@ describe('going live', () => {
   });
 });
 
+describe('reopening the app while offline', () => {
+  it('remembers the last campaign and states for the same account only', async () => {
+    await live();
+    await session.goOffline();
+    session.stopVoiceSession();
+    useDialer.setState({ campaign: null, licensedStates: [] });
+
+    session.startVoiceSession('someone-else');
+    await flush();
+    expect(state().campaign).toBeNull();
+
+    session.stopVoiceSession();
+    session.startVoiceSession('u1');
+    await flush();
+    expect(state().callState).toBe('offline');
+    expect(state().campaign).toMatchObject({ id: 'fe_inbounds' });
+    expect(state().licensedStates).toEqual(['TX', 'FL']);
+  });
+});
+
 describe('a call', () => {
   it('rings, connects, wraps up and returns to the pool after the outcome is saved', async () => {
     await live();

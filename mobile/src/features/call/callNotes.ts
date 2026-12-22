@@ -3,9 +3,14 @@ import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 
 /** Notes typed during the current call; saved to the agent's Notes when the outcome is logged. */
-export const useCallNotes = create<{ text: string; setText: (text: string) => void }>((set) => ({
+export const useCallNotes = create<{ text: string; callSid: string | null; setText: (text: string) => void; begin: (callSid: string) => void }>((set, get) => ({
   text: '',
+  callSid: null,
   setText: (text) => set({ text }),
+  /** Starts a clean note for a new call. Calling it again for the same call keeps what was typed. */
+  begin: (callSid) => {
+    if (get().callSid !== callSid) set({ callSid, text: '' });
+  },
 }));
 
 const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

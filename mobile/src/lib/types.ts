@@ -82,6 +82,7 @@ export type WalletTransaction = {
   source?: 'stripe_checkout' | 'manual' | 'referral_discount' | 'call_refund' | 'call_deduction' | string;
   balanceAfterCents?: number;
   createdAt?: string;
+  metadata?: { campaignLabel?: string; campaignId?: string } | null;
 };
 
 export type Wallet = { balance: number; transactions: WalletTransaction[] };
@@ -96,4 +97,6 @@ export type AppNotification = {
   createdAt?: unknown;
   createdAtIso?: string;
   linkPath?: string;
+  contestId?: string | null;
+  walletBalanceCents?: number | null;
 };

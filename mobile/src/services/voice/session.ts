@@ -21,6 +21,8 @@ import type { VoiceCall, VoiceInvite } from './types';
 
 const SESSION_KEY = 'callsflow:live-session';
 const DISPOSITION_KEY = 'callsflow:pending-disposition';
+/** The last campaign and states the agent went live with, so going live again is one tap. */
+const LAST_SETUP_KEY = 'callsflow:last-setup';
 const HEARTBEAT_MS = 10_000;
 const WRAP_UP_LIMIT_MS = 10 * 60 * 1000; // server drops WRAP_UP after 10 minutes
 
@@ -162,7 +164,10 @@ export async function goLive(campaign: Campaign, licensedStates: string[]) {
       notice: null,
     });
     const stored: StoredSession = { uid, sessionId, campaign, licensedStates, wentLiveAt };
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(stored)).catch(() => {});
+    await AsyncStorage.multiSet([
+      [SESSION_KEY, JSON.stringify(stored)],
+      [LAST_SETUP_KEY, JSON.stringify({ uid, campaign, licensedStates })],
+    ]).catch(() => {});
     startHeartbeat();
   } catch (err) {
     if (err instanceof GoLiveError) throw err;
@@ -299,6 +304,7 @@ function adoptCall(call: VoiceCall, invite?: VoiceInvite) {
     patch({ callState: 'wrapup', call: null, muted: false, held: false, reconnecting: false, pendingDisposition: pending });
     AsyncStorage.setItem(DISPOSITION_KEY, JSON.stringify(pending)).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    queryClient.invalidateQueries({ queryKey: ['logs'] });
   });
 }
 
@@ -363,7 +369,7 @@ export async function submitDisposition(disposition: string) {
   await api(`/api/voice/logs/${encodeURIComponent(pending.callSid)}`, { method: 'PATCH', body: { disposition } });
   await clearPendingDisposition();
   if (dialer().callState === 'wrapup') patch({ callState: 'idle' });
-  queryClient.invalidateQueries({ queryKey: ['callLogs'] });
+  queryClient.invalidateQueries({ queryKey: ['logs'] });
   queryClient.invalidateQueries({ queryKey: ['wallet'] });
   queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 }
@@ -380,6 +386,7 @@ async function restore() {
   }
   if (!stored || stored.uid !== uid) {
     await AsyncStorage.multiRemove([SESSION_KEY, DISPOSITION_KEY]).catch(() => {});
+    await restoreLastSetup();
     return;
   }
   let pending: PendingDisposition | null = null;
@@ -413,6 +420,18 @@ async function restore() {
     await resume();
   } catch {
     // offline right now: the connect handler below resumes when the network returns
+  }
+}
+
+/** Offline start: bring back the last campaign and states so "Tap to go live" works without redoing setup. */
+async function restoreLastSetup() {
+  try {
+    const raw = await AsyncStorage.getItem(LAST_SETUP_KEY);
+    const last = raw ? (JSON.parse(raw) as { uid: string; campaign: Campaign; licensedStates: string[] }) : null;
+    if (!last || last.uid !== uid || !last.campaign?.id || dialer().callState !== 'offline' || dialer().campaign) return;
+    patch({ campaign: last.campaign, licensedStates: Array.isArray(last.licensedStates) ? last.licensedStates : [] });
+  } catch {
+    // no saved setup
   }
 }
 

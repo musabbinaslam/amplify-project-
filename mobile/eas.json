@@ -6,8 +6,14 @@
       "distribution": "internal",
       "env": { "APP_ENV": "development" }
     },
+    "demo": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "APP_ENV": "development", "EXPO_PUBLIC_DEMO": "1" }
+    },
     "preview": {
       "distribution": "internal",
+      "android": { "buildType": "apk" },
       "env": { "APP_ENV": "production" }
     },
     "production": {

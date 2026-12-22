@@ -14,7 +14,7 @@ export function Stat({ label, value, color = colors.text, big, bg = colors.card2
     </T>
   );
   const caption = (
-    <T size={big ? 13 : 12} color={big ? colors.sub : colors.label} numberOfLines={1}>
+    <T size={big ? 13 : 12} color={big ? colors.sub : colors.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
       {label}
     </T>
   );
@@ -29,11 +29,14 @@ export function Stat({ label, value, color = colors.text, big, bg = colors.card2
 export function Pill({ text, tone = 'green', dot, height = 28 }: { text: string; tone?: Tone; dot?: boolean; height?: number }) {
   const { fg, bg } = tones[tone];
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height, paddingHorizontal: 10, borderRadius: height / 2, backgroundColor: bg, alignSelf: 'flex-start', flexShrink: 0 }}>
-      {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: fg }} /> : null}
-      <T size={13} weight="600" color={fg} numberOfLines={1}>
-        {text}
-      </T>
+    // The outer view takes the parent's alignment (so a pill centres in a row); the inner one keeps its natural width.
+    <View style={{ flexShrink: 0 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height, paddingHorizontal: 10, borderRadius: height / 2, backgroundColor: bg, alignSelf: 'flex-start' }}>
+        {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: fg }} /> : null}
+        <T size={13} weight="600" color={fg} numberOfLines={1}>
+          {text}
+        </T>
+      </View>
     </View>
   );
 }

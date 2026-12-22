@@ -38,10 +38,10 @@ export default function ActiveCall() {
     };
   }, []);
 
+  const beginNotes = notes.begin;
   useEffect(() => {
-    notes.setText('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call?.sid]);
+    if (call?.sid) beginNotes(call.sid);
+  }, [call?.sid, beginNotes]);
 
   if (!call) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 
