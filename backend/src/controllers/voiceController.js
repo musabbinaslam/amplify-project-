@@ -18,6 +18,7 @@ const { normalizeAgencyId, isAgencyAdminRole } = require('../utils/tenancy');
 const integrationService = require('../services/integrationService');
 const callTrace = require('../services/callTraceService');
 const { isAcaTransferCampaign } = require('../config/pricing');
+const { pushCredentialSidFor, dialTimeoutForAgent } = require('../utils/mobileApp');
 
 /** Absolute URL for Twilio webhooks (relative URLs break statusCallback on some hosts). */
 function voiceWebhookUrl(req, pathWithQuery) {
@@ -50,10 +51,27 @@ exports.generateToken = (req, res) => {
         { identity: normalizedIdentity }
     );
 
+    // The native app receives calls by push, so its token must carry the Twilio
+    // push credential for its platform. The web dialer sends no platform.
+    const platform = String(req.body.platform || '').trim().toLowerCase();
+    let pushCredentialSid = null;
+    if (platform === 'ios' || platform === 'android') {
+        pushCredentialSid = pushCredentialSidFor(platform);
+        if (!pushCredentialSid) {
+            return res.status(503).json({
+                error: 'Calling in the mobile app is not set up on the server yet.',
+                code: 'PUSH_NOT_CONFIGURED',
+            });
+        }
+    } else if (platform) {
+        return res.status(400).json({ error: 'platform must be ios or android' });
+    }
+
     // Grant access to Voice using our TwiML App
     const voiceGrant = new VoiceGrant({
         outgoingApplicationSid: TWILIO_TWIML_APP_SID,
-        incomingAllow: true // Critical: Allows React to RECEIVE calls
+        incomingAllow: true, // Critical: Allows React to RECEIVE calls
+        ...(pushCredentialSid ? { pushCredentialSid } : {}),
     });
 
     token.addGrant(voiceGrant);
@@ -254,7 +272,7 @@ exports.handleIncomingCall = async (req, res) => {
                 twilioClientObj.calls.create({
                     to: `client:${available.id}`,
                     from: fromNum,
-                    timeout: 10,
+                    timeout: dialTimeoutForAgent(available),
                     statusCallback: voiceWebhookUrl(req, `/api/voice/dial-status?${dialStatusQs.toString()}`),
                     statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
                     statusCallbackMethod: 'POST',
@@ -266,7 +284,7 @@ exports.handleIncomingCall = async (req, res) => {
                 const dial = twiml.dial({
                     action: voiceWebhookUrl(req, `/api/voice/call-completed?${completedQs.toString()}`),
                     method: 'POST',
-                    timeout: 10,
+                    timeout: dialTimeoutForAgent(available),
                     answerOnBridge: true,
                     record: 'record-from-answer',
                     recordingStatusCallback: recordingCallbackUrl,

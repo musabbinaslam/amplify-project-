@@ -6,6 +6,7 @@ const { expandOrigins, isPrivateLanOrigin } = require('../utils/corsOrigins');
 const router = express.Router();
 const metaConversionService = require('../services/metaConversionService');
 const callTrace = require('../services/callTraceService');
+const { buildAppReturnDeepLink } = require('../utils/mobileApp');
 const allowedFirebaseConfigOrigins = expandOrigins(
   (process.env.FIREBASE_CONFIG_ALLOWED_ORIGINS || process.env.CLIENT_URLS || process.env.CLIENT_URL || '')
     .split(',')
@@ -36,6 +37,16 @@ function getRequestOrigin(req) {
 /**
  * Deploy release id — compared by the frontend against VITE_APP_BUILD_ID.
  */
+// Stripe Checkout and Persona finish on an https URL; this bounces the browser
+// back into the native app (see utils/mobileApp.js). Carries no secrets and
+// only forwards validated params.
+router.get('/app-return/:target', (req, res) => {
+  const deepLink = buildAppReturnDeepLink(req.params.target, req.query);
+  if (!deepLink) return res.status(404).json({ error: 'Not found' });
+  res.set('Cache-Control', 'no-store');
+  return res.redirect(302, deepLink);
+});
+
 router.get('/release', (req, res) => {
   const releaseId = getReleaseId();
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');

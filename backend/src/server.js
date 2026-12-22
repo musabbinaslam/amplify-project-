@@ -172,11 +172,16 @@ const startEngine = async () => {
       // ── Pass 1: evict agents whose heartbeat sorted-set score is stale ──
       const ghosts = await redisClient.zRangeByScore('agents:heartbeats', 0, cutoff);
       if (ghosts && ghosts.length > 0) {
+        let swept = 0;
         for (const agentId of ghosts) {
+          // Mobile agents are reachable by push while their socket is down; the
+          // push-presence keeper owns their heartbeat (e.g. after a restart).
+          if (await agentManager.refreshPushPresence(agentId)) continue;
           await agentManager.removeAgent(agentId);
+          swept += 1;
           console.log(`[Ghost Cleanup] Evicted stale agent: ${agentId}`);
         }
-        console.log(`[Ghost Cleanup] ✅ Swept ${ghosts.length} ghost agent(s) from pool`);
+        if (swept > 0) console.log(`[Ghost Cleanup] ✅ Swept ${swept} ghost agent(s) from pool`);
       }
 
       // ── Pass 2: sweep activecalls:data for agents with no heartbeat key ──
@@ -205,6 +210,34 @@ const startEngine = async () => {
   // Run immediately on boot, then every 30 seconds
   runGhostCleanup();
   const ghostCleanupInterval = setInterval(runGhostCleanup, 30 * 1000);
+
+  // ── Push presence keeper (mobile app) ─────────────────────────────────────
+  // Heartbeats on behalf of mobile agents whose socket is down because the
+  // phone is locked, and takes them offline once their push presence expires.
+  async function runPushPresenceKeeper() {
+    try {
+      const lock = await redisClient.set('push-presence:lock', String(process.pid), {
+        NX: true,
+        EX: 8,
+      });
+      if (lock !== 'OK') return;
+      const removed = await agentManager.sweepPushPresence();
+      for (const agentId of removed) {
+        console.log(`[Push Presence] ⌛ Agent ${agentId} taken offline — push presence expired`);
+        await socketRegistry.emitToAgent(agentId, 'agent:forced_offline', {
+          reason: 'push_presence_expired',
+          message: 'You were taken offline after a long time away. Go live again when you are ready.',
+        });
+      }
+      if (removed.length > 0) {
+        const count = await agentManager.getTotalAvailableCount();
+        io.emit('stats:agent_count', count || 0);
+      }
+    } catch (err) {
+      console.error('[Push Presence] Keeper error:', err.message);
+    }
+  }
+  const pushPresenceInterval = setInterval(runPushPresenceKeeper, 10 * 1000);
 
   const { startQaShiftAutoReviewScheduler } = require('./services/qaShiftAutoReviewService');
   const qaShiftInterval = startQaShiftAutoReviewScheduler();
@@ -324,6 +357,7 @@ const startEngine = async () => {
   async function gracefulShutdown(signal) {
     console.log(`\n[Server] ${signal} received — starting graceful shutdown...`);
     clearInterval(ghostCleanupInterval);
+    clearInterval(pushPresenceInterval);
     if (qaShiftInterval) clearInterval(qaShiftInterval);
     if (medicareRetargetInterval) clearInterval(medicareRetargetInterval);
 
