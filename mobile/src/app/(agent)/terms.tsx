@@ -12,6 +12,7 @@ import { CheckRow } from '@/features/auth/fields';
 import { acceptTerms } from '@/features/auth/finishSignup';
 import { TOS_HEADER, TOS_TEXT } from '@/features/auth/legal';
 import { TextLink } from '@/features/auth/parts';
+import { logOut } from '@/features/profile/account';
 
 /**
  * Terms gate for an account whose accepted version is out of date (the (agent)
@@ -54,7 +55,7 @@ export default function Terms() {
 
   const signOut = async () => {
     if (!(await confirm('Sign out?', 'You need to accept the terms to keep using CallsFlow.', 'Sign out'))) return;
-    await useAuth.getState().signOut();
+    await logOut();
   };
 
   const text = (

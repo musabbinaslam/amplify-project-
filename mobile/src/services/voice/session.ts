@@ -23,10 +23,12 @@ const SESSION_KEY = 'callsflow:live-session';
 const DISPOSITION_KEY = 'callsflow:pending-disposition';
 /** The last campaign and states the agent went live with, so going live again is one tap. */
 const LAST_SETUP_KEY = 'callsflow:last-setup';
+const PENDING_OFFLINE_KEY = 'callsflow:pending-go-offline';
 const HEARTBEAT_MS = 10_000;
 const WRAP_UP_LIMIT_MS = 10 * 60 * 1000; // server drops WRAP_UP after 10 minutes
 
 type StoredSession = { uid: string; sessionId: string; campaign: Campaign; licensedStates: string[]; wentLiveAt: number };
+type PendingOffline = { uid: string; sessionId: string };
 
 let uid: string | null = null;
 let started = false;
@@ -64,6 +66,31 @@ function startHeartbeat() {
 function stopHeartbeat() {
   if (heartbeat) clearInterval(heartbeat);
   heartbeat = null;
+}
+
+async function readPendingOffline(): Promise<PendingOffline | null> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_OFFLINE_KEY);
+    const pending = raw ? (JSON.parse(raw) as PendingOffline) : null;
+    if (!pending?.uid || !pending?.sessionId) return null;
+    return pending;
+  } catch {
+    return null;
+  }
+}
+
+async function clearPendingOffline() {
+  await AsyncStorage.removeItem(PENDING_OFFLINE_KEY).catch(() => {});
+}
+
+/** Deliver a go-offline that could not reach the server. Same signed-in uid only. */
+async function flushPendingOffline() {
+  const pending = await readPendingOffline();
+  if (!pending || pending.uid !== uid) return;
+  const socket = getSocket();
+  if (!socket.connected) return;
+  socket.emit('agent:go_offline', { agentId: pending.uid, sessionId: pending.sessionId });
+  await clearPendingOffline();
 }
 
 async function fetchVoiceToken(campaignId: string) {
@@ -116,6 +143,9 @@ export async function goLive(campaign: Campaign, licensedStates: string[]) {
     if (!microphone) throw fail('MIC_DENIED', 'CallsFlow needs the microphone to take calls. Allow it in your phone’s Settings, then try again.');
 
     const socket = await whenConnected();
+    // Discard before go_live: a late go_offline for an old session still clears socket.agentId.
+    const leftover = await readPendingOffline();
+    if (leftover?.uid === uid) await clearPendingOffline();
     const sessionId = `${uid}:${Crypto.randomUUID()}`;
     const profile = useAuth.getState().profile;
 
@@ -192,7 +222,8 @@ export async function goOffline() {
       const s = socket.connected ? socket : await whenConnected(6000);
       s.emit('agent:go_offline', { agentId: uid, sessionId });
     } catch {
-      toast.error('No connection. You will go offline on the server when it returns or after a missed call.');
+      await AsyncStorage.setItem(PENDING_OFFLINE_KEY, JSON.stringify({ uid, sessionId })).catch(() => {});
+      toast.error('No connection. You will go offline on the server when it returns.');
     }
   }
   await clearPendingDisposition();
@@ -377,6 +408,7 @@ export async function submitDisposition(disposition: string) {
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 async function restore() {
+  await flushPendingOffline();
   const [rawSession, rawPending] = await Promise.all([AsyncStorage.getItem(SESSION_KEY), AsyncStorage.getItem(DISPOSITION_KEY)]).catch(() => [null, null]);
   let stored: StoredSession | null = null;
   try {
@@ -444,7 +476,7 @@ export function startVoiceSession(userId: string) {
   const socket = getSocket();
 
   const onConnect = () => {
-    void resume();
+    void flushPendingOffline().then(() => resume());
   };
   const onForcedOffline = (data: { reason?: string; message?: string }) => {
     if (currentCall) return;
@@ -495,7 +527,7 @@ export function startVoiceSession(userId: string) {
   void restore();
 }
 
-/** Call on sign-out. Takes the agent offline first so no call rings a signed-out phone. */
+/** Drops listeners and local state. Does not tell the server. */
 export function stopVoiceSession() {
   if (!started) return;
   cleanups.forEach((fn) => fn());
@@ -508,7 +540,7 @@ export function stopVoiceSession() {
   lastToken = null;
 }
 
-/** Sign-out helper: go offline on the server, then drop local state. */
+/** Takes the agent offline first so no call rings a signed-out phone, then drops local state. */
 export async function endVoiceSessionForSignOut() {
   if (dialer().callState !== 'offline') await goOffline().catch(() => {});
   stopVoiceSession();
