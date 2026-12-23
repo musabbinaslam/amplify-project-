@@ -44,10 +44,10 @@
   font-weight: 500;
 }
 
-/* One glass strip. Groups sized by metric count (3 | 2 | 5) so every KPI is the same width. */
+/* One glass strip. Groups sized by metric count (4 | 2 | 4) so every KPI is the same width. */
 .metricsBar {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) 1px minmax(0, 2fr) 1px minmax(0, 5fr);
+  grid-template-columns: minmax(0, 4fr) 1px minmax(0, 2fr) 1px minmax(0, 4fr);
   align-items: stretch;
   width: 100%;
   flex-shrink: 0;
@@ -120,7 +120,7 @@
 }
 
 .liveGroup .groupCells {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .attentionGroup .groupCells {
@@ -128,7 +128,7 @@
 }
 
 .todayGroup .groupCells {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .groupDivider {
@@ -316,22 +316,12 @@
     border-bottom: none;
   }
 
-  .todayGroup .groupCells {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .moduleGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 900px) {
-  .liveGroup .groupCells,
-  .attentionGroup .groupCells,
-  .todayGroup .groupCells {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .moduleGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
