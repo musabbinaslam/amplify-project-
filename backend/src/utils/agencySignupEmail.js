@@ -52,8 +52,6 @@ function formatSignupProvider(rawProvider) {
   if (!v) return 'Unknown';
   if (v === 'google.com' || v === 'google') return 'Google';
   if (v === 'password' || v === 'email') return 'Email/Password';
-  if (v === 'phone') return 'Phone';
-  if (v === 'apple.com') return 'Apple';
   return v;
 }
 

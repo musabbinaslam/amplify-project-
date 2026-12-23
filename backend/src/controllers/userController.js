@@ -10,7 +10,7 @@ const {
   listActivity,
 } = require('../services/userDataService');
 const { sendMail, SMTP_USER } = require('../config/mailer');
-const { formatEmailForAlert } = require('../utils/agencySignupEmail');
+const { formatEmailForAlert, resolveAdminSignupNotifyEmail, formatSignupProvider } = require('../utils/agencySignupEmail');
 const {
   listUserNotifications,
   markNotificationRead,
@@ -230,21 +230,6 @@ function buildWelcomeEmailText({ name, dashboardUrl }) {
     '- Set licensed states and verticals',
     '- Go online and start receiving inbound calls',
   ].join('\n');
-}
-
-function resolveAdminSignupNotifyEmail() {
-  return String(process.env.ADMIN_SIGNUP_NOTIFY_EMAIL || 'admin@callsflow.io').trim();
-}
-
-function formatSignupProvider(rawProvider) {
-  const v = String(rawProvider || '').trim().toLowerCase();
-  if (!v) return 'Unknown';
-  if (v === 'google.com' || v === 'google') return 'Google';
-  if (v === 'password' || v === 'email') return 'Email/Password';
-  if (v === 'phone') return 'Phone';
-  if (v === 'github.com') return 'GitHub';
-  if (v === 'apple.com') return 'Apple';
-  return v;
 }
 
 function buildAdminSignupAlertHtml({
