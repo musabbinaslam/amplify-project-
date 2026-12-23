@@ -10,6 +10,11 @@ const { normalizeAgencyId } = require('../utils/tenancy');
 
 const HEARTBEAT_TTL_SECONDS = 35;
 
+/** The mobile app asks for push presence: calls reach it by push while its socket is down. */
+function wantsPushPresence(payload) {
+    return payload?.client === 'mobile' && payload?.presence === 'push';
+}
+
 async function broadcastAgentCount(io) {
     if (typeof io.__lastAgentCount === 'undefined') io.__lastAgentCount = null;
     try {
@@ -126,6 +131,7 @@ exports.setupCallSockets = (io) => {
             // is fully registered, preventing "Failed" outgoing dials.
             socket.agentId = identity;
             socket.agentSessionId = safeSessionId;
+            socket.pushPresence = wantsPushPresence(payload);
             socket.pendingGoLivePayload = { ...payload, sessionId: safeSessionId };
 
             // Join agent room so targeted emits work while device is initialising (multi-node safe)
@@ -251,16 +257,62 @@ exports.setupCallSockets = (io) => {
                 HEARTBEAT_TTL_SECONDS,
             );
 
+            let pushPresenceExpiresAt = null;
+            if (socket.pushPresence) {
+                pushPresenceExpiresAt = await agentManager.enablePushPresence(
+                    socket.agentId,
+                    socket.agentSessionId,
+                );
+            }
+
             socket.emit('agent:live_confirmed', {
                 status: 'AVAILABLE',
                 identity: socket.agentId,
                 sessionId: socket.agentSessionId,
+                ...(pushPresenceExpiresAt ? { pushPresenceExpiresAt } : {}),
             });
             await broadcastAgentCount(io);
             console.log(`[Socket] ✅ Agent ${socket.agentId} entered pool after device:registered`);
         });
 
 
+
+        // ── Mobile app reconnect: re-attach this socket to a push-presence session ──
+        // The phone's socket drops whenever the app is backgrounded; the agent stays
+        // in the pool through push presence. On return the app re-attaches here
+        // instead of going live again (which would reset its place in the queue).
+        socket.on('agent:resume', async (payload = {}) => {
+            const agentId = String(payload.agentId || '').trim();
+            const sessionId = String(payload.sessionId || '').trim();
+            const fail = (reason) => socket.emit('agent:resume_failed', { reason });
+            if (!agentId || !sessionId) return fail('invalid');
+            try {
+                const state = await agentManager.getAgentState(agentId);
+                if (!state || String(state.sessionId || '') !== sessionId) return fail('not_live');
+                if (!(await agentManager.getPushPresenceExpiry(agentId))) return fail('expired');
+
+                socket.agentId = agentId;
+                socket.agentSessionId = sessionId;
+                socket.pushPresence = true;
+                socket.pendingGoLivePayload = null;
+                socketRegistry.joinAgent(socket, agentId);
+
+                await agentManager.touchHeartbeat(agentId, sessionId, HEARTBEAT_TTL_SECONDS);
+                await agentManager.setVoiceReady(agentId, sessionId, HEARTBEAT_TTL_SECONDS);
+                const pushPresenceExpiresAt = await agentManager.enablePushPresence(agentId, sessionId);
+
+                socket.emit('agent:resumed', {
+                    status: state.status || 'AVAILABLE',
+                    identity: agentId,
+                    sessionId,
+                    campaignId: state.campaignId || null,
+                    pushPresenceExpiresAt,
+                });
+            } catch (err) {
+                console.warn(`[Socket] agent:resume failed for ${agentId}:`, err.message);
+                fail('error');
+            }
+        });
 
         const handleCallDelivered = async (payload = {}) => {
             const agentId = String(payload.agentId || socket.agentId || '').trim();
@@ -307,6 +359,10 @@ exports.setupCallSockets = (io) => {
                         out.sessionId || socket.agentSessionId,
                         HEARTBEAT_TTL_SECONDS,
                     );
+                    // An open, beating app proves the phone is reachable: push the expiry out.
+                    if (socket.pushPresence && socket.agentId === identity) {
+                        await agentManager.enablePushPresence(identity, out.sessionId || socket.agentSessionId);
+                    }
                 }
             }
         });
@@ -350,15 +406,48 @@ exports.setupCallSockets = (io) => {
                 await agentManager.removeAgent(socket.agentId, expectedSession);
                 socket.agentId = null;
                 socket.agentSessionId = null;
+                socket.pushPresence = false;
                 await broadcastAgentCount(io);
                 console.log(`[Socket] Agent went offline explicitly`);
+                return;
+            }
+            // Mobile app on a fresh socket (the old one died in the background): it can
+            // still end its own push-presence session by naming it exactly.
+            const agentId = String(payload?.agentId || '').trim();
+            const sessionId = String(payload?.sessionId || '').trim();
+            if (!agentId || !sessionId) return;
+            try {
+                const state = await agentManager.getAgentState(agentId);
+                if (!state || String(state.sessionId || '') !== sessionId) return;
+                if (!(await agentManager.getPushPresenceExpiry(agentId))) return;
+                await agentManager.removeAgent(agentId, sessionId);
+                await broadcastAgentCount(io);
+                console.log(`[Socket] Mobile agent ${agentId} went offline explicitly`);
+            } catch (err) {
+                console.warn(`[Socket] mobile go_offline failed for ${agentId}:`, err.message);
             }
         });
 
         socket.on('disconnect', async () => {
             // Rooms are left automatically on disconnect — no leaveAgent needed.
             if (socket.agentId) {
-                await agentManager.removeAgent(socket.agentId, socket.agentSessionId || null);
+                let keepForPush = false;
+                if (socket.pushPresence) {
+                    try {
+                        const state = await agentManager.getAgentState(socket.agentId);
+                        const sameSession = state
+                            && String(state.sessionId || '') === String(socket.agentSessionId || '');
+                        keepForPush = Boolean(sameSession)
+                            && Boolean(await agentManager.getPushPresenceExpiry(socket.agentId));
+                    } catch (err) {
+                        console.warn(`[Socket] push presence check failed for ${socket.agentId}:`, err.message);
+                    }
+                }
+                if (keepForPush) {
+                    console.log(`[Socket] 📱 Agent ${socket.agentId} socket closed — staying live on push presence`);
+                } else {
+                    await agentManager.removeAgent(socket.agentId, socket.agentSessionId || null);
+                }
             }
             socket.notificationUid = null;
             socket.agentSessionId = null;
