@@ -31,13 +31,16 @@ const mockServer = {
   sent: [] as { event: string; payload: any }[],
   /** What the scripted server answers to each event the app emits. */
   replies: {} as Record<string, (payload: any) => [string, any] | null>,
+  connected: true,
   push(event: string, payload?: any) {
     [...(this.listeners.get(event) ?? [])].forEach((cb) => cb(payload));
   },
 };
 jest.mock('@/services/socket', () => {
   const socket = {
-    connected: true,
+    get connected() {
+      return mockServer.connected;
+    },
     on: (event: string, cb: Listener) => {
       if (!mockServer.listeners.has(event)) mockServer.listeners.set(event, new Set());
       mockServer.listeners.get(event)!.add(cb);
@@ -66,7 +69,10 @@ jest.mock('@/services/socket', () => {
   };
   return {
     getSocket: () => socket,
-    whenConnected: async () => socket,
+    whenConnected: async () => {
+      if (mockServer.connected) return socket;
+      throw new Error('Could not reach the CallsFlow server. Check your connection and try again.');
+    },
     waitForEvent: (events: string[], timeoutMs: number) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('The server did not answer in time.')), timeoutMs);
@@ -167,6 +173,7 @@ beforeEach(async () => {
   session.stopVoiceSession();
   useDialer.setState({ callState: 'offline', campaign: null, licensedStates: [], sessionId: null, notice: null, incoming: null, call: null, pendingDisposition: null });
   mockServer.sent = [];
+  mockServer.connected = true;
   mockServer.listeners.clear();
   mockServer.replies = {
     'agent:go_live': (p) => ['agent:live_pending', { status: 'PENDING', sessionId: p.sessionId }],
@@ -356,5 +363,64 @@ describe('server-initiated changes', () => {
     await session.goOffline();
     expect(mockServer.sent.at(-1)).toMatchObject({ event: 'agent:go_offline', payload: { agentId: 'u1' } });
     expect(state().callState).toBe('offline');
+  });
+});
+
+describe('going offline without a connection', () => {
+  it('sends go_offline once on reconnect', async () => {
+    await live();
+    const sessionId = state().sessionId;
+    mockServer.connected = false;
+    await session.goOffline();
+    expect(state().callState).toBe('offline');
+    expect(sentEvents()).not.toContain('agent:go_offline');
+
+    mockServer.sent = [];
+    mockServer.connected = true;
+    mockServer.push('connect');
+    await flush();
+    expect(mockServer.sent.filter((s) => s.event === 'agent:go_offline')).toEqual([
+      { event: 'agent:go_offline', payload: { agentId: 'u1', sessionId } },
+    ]);
+
+    mockServer.push('connect');
+    await flush();
+    expect(mockServer.sent.filter((s) => s.event === 'agent:go_offline')).toHaveLength(1);
+  });
+
+  it('discards the pending record when going live again', async () => {
+    await live();
+    mockServer.connected = false;
+    await session.goOffline();
+    expect(sentEvents()).not.toContain('agent:go_offline');
+
+    mockServer.sent = [];
+    mockServer.connected = true;
+    await live();
+    expect(sentEvents()).not.toContain('agent:go_offline');
+    expect(sentEvents()).toContain('agent:go_live');
+
+    mockServer.push('connect');
+    await flush();
+    expect(sentEvents()).not.toContain('agent:go_offline');
+  });
+
+  it('does not send a pending go_offline for a different uid', async () => {
+    await live();
+    const sessionId = state().sessionId;
+    mockServer.connected = false;
+    await session.goOffline();
+
+    mockServer.sent = [];
+    session.stopVoiceSession();
+    mockServer.connected = true;
+    session.startVoiceSession('u2');
+    await flush();
+    expect(sentEvents()).not.toContain('agent:go_offline');
+
+    session.stopVoiceSession();
+    session.startVoiceSession('u1');
+    await flush();
+    expect(mockServer.sent).toContainEqual({ event: 'agent:go_offline', payload: { agentId: 'u1', sessionId } });
   });
 });
