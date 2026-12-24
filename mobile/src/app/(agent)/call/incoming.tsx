@@ -8,7 +8,7 @@ import { T } from '@/components/ui';
 import { money, timer } from '@/lib/format';
 import { useDialer } from '@/store/dialer';
 import { acceptCall, rejectCall } from '@/services/voice/session';
-import { PulseRings, callSubtitle, callTitle, useElapsed } from '@/features/call/parts';
+import { PulseRings, callTitle, maskedPhone, useElapsed } from '@/features/call/parts';
 
 /** Full-screen incoming call. The root layout leaves this screen when the ring ends. */
 export default function IncomingCall() {
@@ -54,10 +54,10 @@ export default function IncomingCall() {
             </PulseRings>
           </View>
           <T size={34} weight="600" center lh={1.1} accessibilityRole="header">
-            {callTitle(campaign?.label, incoming.lead)}
+            {callTitle(campaign?.label)}
           </T>
           <T size={18} color="#e4e2e2" center>
-            {callSubtitle(incoming.from, incoming.lead)}
+            {maskedPhone(incoming.from)}
           </T>
           <T size={15} color={colors.sub} center>
             Consumer-initiated · exclusive to you

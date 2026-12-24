@@ -127,7 +127,6 @@ function makeCall(sid: string) {
   const call: VoiceCall & { end: () => void } = {
     sid,
     from: '+12145550148',
-    customParameters: { lead_state: 'TX' },
     disconnect: async () => call.end(),
     mute: jest.fn(async () => {}),
     hold: jest.fn(async () => {}),
@@ -146,7 +145,6 @@ function makeInvite(sid: string) {
   const invite: VoiceInvite & { cancel: () => void; call: typeof call; rejected: boolean } = {
     callSid: sid,
     from: '+12145550148',
-    customParameters: { lead_state: 'TX' },
     rejected: false,
     call,
     accept: async () => call,

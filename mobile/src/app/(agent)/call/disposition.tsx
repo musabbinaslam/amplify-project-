@@ -10,7 +10,7 @@ import { useDialer } from '@/store/dialer';
 import { toast } from '@/store/toast';
 import { submitDisposition } from '@/services/voice/session';
 import { useWallet } from '@/features/shared/queries';
-import { callSubtitle, callTitle, maskedPhone } from '@/features/call/parts';
+import { callTitle, maskedPhone } from '@/features/call/parts';
 import { saveCallNote, useCallNotes } from '@/features/call/callNotes';
 
 /** After a call: the agent must log the outcome before calls resume. */
@@ -79,10 +79,10 @@ export default function Disposition() {
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T size={18} weight="600" numberOfLines={1}>
-              {callTitle(pending.campaignLabel, pending.lead)}
+              {callTitle(pending.campaignLabel)}
             </T>
             <T size={14} color={colors.sub} numberOfLines={1}>
-              {callSubtitle(pending.from, pending.lead)}
+              {maskedPhone(pending.from)}
             </T>
           </View>
         </View>

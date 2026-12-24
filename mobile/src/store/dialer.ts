@@ -4,14 +4,11 @@ import type { AudioRoute } from '@/services/voice/types';
 
 export type CallState = 'offline' | 'connecting' | 'idle' | 'ringing' | 'active' | 'wrapup';
 
-export type Lead = Record<string, string>;
-
-export type IncomingCall = { callSid: string; from: string; lead: Lead; receivedAt: number };
-export type ActiveCall = { sid: string; from: string; lead: Lead; connectedAt: number };
+export type IncomingCall = { callSid: string; from: string; receivedAt: number };
+export type ActiveCall = { sid: string; from: string; connectedAt: number };
 export type PendingDisposition = {
   callSid: string;
   from: string;
-  lead: Lead;
   durationSec: number;
   campaignId: string | null;
   campaignLabel: string | null;

@@ -139,7 +139,7 @@ export default function CallsTab() {
               New call routed to you
             </T>
             <T size={14} color={colors.sub} numberOfLines={1}>
-              {callTitle(campaign?.label, incoming.lead)} · tap to open
+              {callTitle(campaign?.label)} · tap to open
             </T>
           </View>
           <ChevronRight size={20} color={colors.label} />

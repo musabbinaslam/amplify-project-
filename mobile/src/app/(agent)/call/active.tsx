@@ -9,7 +9,7 @@ import { money, timer } from '@/lib/format';
 import { useDialer } from '@/store/dialer';
 import { toast } from '@/store/toast';
 import { hangUp, sendDigits, toggleHold, toggleMute, toggleSpeaker } from '@/services/voice/session';
-import { callSubtitle, callTitle, useElapsed } from '@/features/call/parts';
+import { callTitle, maskedPhone, useElapsed } from '@/features/call/parts';
 import { useCallNotes } from '@/features/call/callNotes';
 import { scriptPreviewFor } from '@/features/scripts/data';
 
@@ -69,10 +69,10 @@ export default function ActiveCall() {
           {timer(seconds)}
         </T>
         <T size={20} weight="600" center accessibilityRole="header">
-          {callTitle(campaign?.label, call.lead)}
+          {callTitle(campaign?.label)}
         </T>
         <T size={15} color={colors.sub} center>
-          {callSubtitle(call.from, call.lead)}
+          {maskedPhone(call.from)}
         </T>
       </View>
 
