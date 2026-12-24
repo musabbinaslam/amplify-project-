@@ -8,7 +8,6 @@ const useDialerStore = create((set, get) => ({
   activeCall: null,
   
   // Agent Context
-  agentIdentity: null,
   activeCampaign: null,
   licensedStates: [],
 
@@ -16,7 +15,6 @@ const useDialerStore = create((set, get) => ({
   isMuted: false,
   callDuration: 0,
   incomingCallerId: null,
-  leadData: null,
   pendingDispositionCall: null,
 
   // ACA Transfer State
@@ -40,27 +38,15 @@ const useDialerStore = create((set, get) => ({
   },
   setCallState: (state) => set({ callState: state }),
   setActiveCall: (call) => set({ activeCall: call }),
-  setAgentContext: (identity, campaign, states = []) => set({ 
-    agentIdentity: identity, 
+  setAgentContext: (campaign, states = []) => set({
     activeCampaign: campaign,
     licensedStates: states
   }),
   setIncomingCall: (call, callerId) => {
-    // Extract lead custom parameters injected by our backend
-    const leadData = {};
-    if (call.customParameters) {
-        call.customParameters.forEach((val, key) => {
-            if (key.startsWith('lead_')) {
-                leadData[key.replace('lead_', '')] = val;
-            }
-        });
-    }
-
-    set({ 
-      activeCall: call, 
+    set({
+      activeCall: call,
       callState: 'ringing',
-      incomingCallerId: callerId,
-      leadData: Object.keys(leadData).length > 0 ? leadData : null
+      incomingCallerId: callerId
     });
   },
   setMuted: (muted) => set({ isMuted: muted }),
@@ -80,7 +66,6 @@ const useDialerStore = create((set, get) => ({
     isMuted: false, 
     callDuration: 0,
     incomingCallerId: null,
-    leadData: null,
     transferStatus: 'idle',
     brokerCallSid: null,
     conferenceName: null
@@ -154,7 +139,6 @@ const useDialerStore = create((set, get) => ({
       isMuted: false,
       callDuration: 0,
       incomingCallerId: null,
-      leadData: null,
       transferStatus: 'idle',
       brokerCallSid: null,
       conferenceName: null
