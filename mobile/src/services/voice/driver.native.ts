@@ -23,7 +23,6 @@ function createTwilioDriver(): VoiceDriver {
     return {
       sid: call.getSid() ?? '',
       from: call.getFrom() ?? '',
-      customParameters: { ...(call.getCustomParameters() ?? {}) },
       disconnect: async () => {
         await call.disconnect();
       },
@@ -52,7 +51,6 @@ function createTwilioDriver(): VoiceDriver {
   const wrapInvite = (invite: CallInvite): VoiceInvite => ({
     callSid: invite.getCallSid(),
     from: invite.getFrom(),
-    customParameters: { ...(invite.getCustomParameters() ?? {}) },
     accept: async () => wrapCall(await invite.accept()),
     reject: async () => {
       await invite.reject();

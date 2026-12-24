@@ -9,7 +9,6 @@ export interface VoiceCall {
   /** Twilio CallSid of the agent's leg. */
   sid: string;
   from: string;
-  customParameters: Record<string, string>;
   disconnect(): Promise<void>;
   mute(muted: boolean): Promise<void>;
   hold(held: boolean): Promise<void>;
@@ -23,7 +22,6 @@ export interface VoiceCall {
 export interface VoiceInvite {
   callSid: string;
   from: string;
-  customParameters: Record<string, string>;
   accept(): Promise<VoiceCall>;
   reject(): Promise<void>;
   /** Caller hung up or the ring timed out before an answer. */

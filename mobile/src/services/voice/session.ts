@@ -5,7 +5,7 @@ import { api, ApiError } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import type { Campaign } from '@/lib/types';
 import { useAuth } from '@/store/auth';
-import { useDialer, type Lead, type PendingDisposition } from '@/store/dialer';
+import { useDialer, type PendingDisposition } from '@/store/dialer';
 import { toast } from '@/store/toast';
 import { getSocket, waitForEvent, whenConnected } from '@/services/socket';
 import { voiceDriver } from './driver';
@@ -38,14 +38,6 @@ let cleanups: (() => void)[] = [];
 
 const dialer = () => useDialer.getState();
 const patch = (p: Parameters<ReturnType<typeof useDialer.getState>['set']>[0]) => dialer().set(p);
-
-const leadFrom = (params: Record<string, string>): Lead => {
-  const lead: Lead = {};
-  for (const [key, value] of Object.entries(params ?? {})) {
-    if (key.startsWith('lead_') && value) lead[key.slice(5)] = String(value);
-  }
-  return lead;
-};
 
 // ── Server presence ─────────────────────────────────────────────────────────
 
@@ -252,7 +244,7 @@ function adoptInvite(invite: VoiceInvite) {
     return;
   }
   currentInvite = invite;
-  patch({ callState: 'ringing', incoming: { callSid: invite.callSid, from: invite.from, lead: leadFrom(invite.customParameters), receivedAt: Date.now() } });
+  patch({ callState: 'ringing', incoming: { callSid: invite.callSid, from: invite.from, receivedAt: Date.now() } });
   emitCallEvent('agent:call_incoming', invite.callSid, invite.from);
 
   const clear = (announce: boolean) => {
@@ -274,9 +266,8 @@ function adoptCall(call: VoiceCall, invite?: VoiceInvite) {
   currentCall = call;
   const sid = call.sid || invite?.callSid || '';
   const from = call.from || invite?.from || '';
-  const lead = leadFrom({ ...(invite?.customParameters ?? {}), ...call.customParameters });
   const connectedAt = Date.now();
-  patch({ callState: 'active', incoming: null, call: { sid, from, lead, connectedAt }, muted: false, held: false, reconnecting: false });
+  patch({ callState: 'active', incoming: null, call: { sid, from, connectedAt }, muted: false, held: false, reconnecting: false });
   emitCallEvent('agent:call_accepted', sid, from);
   voiceDriver.getAudioRoute().then((route) => patch({ route })).catch(() => {});
 
@@ -293,7 +284,6 @@ function adoptCall(call: VoiceCall, invite?: VoiceInvite) {
     const pending: PendingDisposition = {
       callSid: sid,
       from,
-      lead,
       durationSec,
       campaignId: campaign?.id ?? null,
       campaignLabel: campaign?.label ?? null,

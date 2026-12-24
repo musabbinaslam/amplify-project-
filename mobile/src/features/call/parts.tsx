@@ -25,12 +25,7 @@ export function maskedPhone(raw: string | null | undefined) {
   return m ? `(${m[1]}) •••-${m[2]}` : formatted;
 }
 
-/** "FE Inbounds · TX" style heading for a call. */
-export const callTitle = (campaignLabel: string | null | undefined, lead: Record<string, string>) =>
-  [campaignLabel || 'Inbound call', lead.state?.toUpperCase()].filter(Boolean).join(' · ');
-
-export const callSubtitle = (from: string, lead: Record<string, string>) =>
-  [maskedPhone(from), [lead.city, lead.state?.toUpperCase()].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+export const callTitle = (campaignLabel: string | null | undefined) => campaignLabel || 'Inbound call';
 
 /** Logo, wordmark, notification bell and wallet pill. */
 export function BrandHeader({ showBell = true }: { showBell?: boolean }) {

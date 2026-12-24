@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { colors } from '@/theme';
-import { ErrorState, Grid, Label, Loading, Pill, Screen, Segmented, T, TopBar } from '@/components/ui';
+import { ErrorState, Grid, Label, Loading, Screen, Segmented, T, TopBar } from '@/components/ui';
 import { errorMessage } from '@/lib/api';
 import { duration, money } from '@/lib/format';
 import { fetchDashboard, type DashboardSummary } from '@/features/shared/queries';
@@ -46,14 +46,7 @@ export default function Dashboard() {
 
   return (
     <Screen gap={14} onRefresh={refresh} refreshing={pulling}>
-      <TopBar
-        title="Dashboard"
-        right={
-          <View>
-            <Pill text="Live Sync" tone="green" dot />
-          </View>
-        }
-      />
+      <TopBar title="Dashboard" />
 
       <Segmented options={PERIODS} value={period} onChange={setPeriod} />
 
