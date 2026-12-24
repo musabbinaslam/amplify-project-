@@ -14,7 +14,6 @@ import { EASE_SMOOTH } from '../motion/appMotion';
 import CustomSelect from '../components/ui/CustomSelect';
 import NumberPopIn from '../components/ui/NumberPopIn';
 import SlidingTabs from '../components/ui/SlidingTabs';
-import ShimmerText from '../components/ui/ShimmerText';
 import { CallLogDispositionBadge, CallLogStatusBadge } from '../components/callLogs/CallLogStatusCells';
 import { RecordingModal } from '../components/modals/RecordingModal';
 import classes from './CallLogsPage.module.css';
@@ -581,10 +580,6 @@ const CallLogsPage = () => {
         <div>
           <div className={classes.titleRow}>
             <h2>All Call Logs</h2>
-            <span className={classes.liveBadge}>
-              <span className={classes.liveDot} />
-              <ShimmerText text="Live Sync" variant="brand" />
-            </span>
           </div>
           <p className={classes.subtitle}>Review and manage your recent calls</p>
         </div>

@@ -485,10 +485,6 @@ const DashboardPage = () => {
       <motion.div className={classes.performanceHeader} variants={presets.child}>
         <h3>
           <Activity size={18} /> Performance Stats
-          <span className={classes.livePulseBadge}>
-            <span className={classes.liveDot} />
-            <ShimmerText text="Live Sync" variant="brand" />
-          </span>
         </h3>
         <SlidingTabs
           tabs={PERIOD_OPTIONS}
