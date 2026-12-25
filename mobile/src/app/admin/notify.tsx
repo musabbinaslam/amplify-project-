@@ -41,7 +41,7 @@ function historyMeta(row: Broadcast) {
     .join(' · ');
 }
 
-/** Notifications: send a broadcast or targeted push, run the maintenance banner, manage what was sent. */
+/** Notifications: send a broadcast or targeted notification, run the maintenance banner, manage what was sent. */
 export default function AdminNotify() {
   const qc = useQueryClient();
   const history = useQuery({ queryKey: broadcastsKey, queryFn: listBroadcasts });
@@ -143,7 +143,7 @@ export default function AdminNotify() {
       <MaintenanceCard />
 
       <View style={{ gap: 2 }}>
-        <MiniLabel>Push history</MiniLabel>
+        <MiniLabel>Notification history</MiniLabel>
         {history.isLoading ? (
           <Loading label="Loading history" />
         ) : history.isError ? (

@@ -5,7 +5,7 @@ import { useAuth } from '@/store/auth';
 import { getSocket } from './socket';
 
 /**
- * App-wide live events (notifications, wallet, maintenance). Screens only need
+ * App-wide live events (notifications, wallet). Screens only need
  * to read their queries; this keeps them fresh.
  */
 let stop: (() => void) | null = null;
@@ -21,7 +21,6 @@ export function startAppSocket(uid: string) {
   };
   const refreshNotifications = () => queryClient.invalidateQueries({ queryKey: ['notifications'] });
   const onWallet = () => queryClient.invalidateQueries({ queryKey: ['wallet'] });
-  const onMaintenance = () => queryClient.invalidateQueries({ queryKey: ['maintenance'] });
   const onSuspicious = (data: { message?: string }) => {
     if (data?.message) toast.error(data.message);
     void useAuth.getState().refreshProfile();
@@ -33,7 +32,6 @@ export function startAppSocket(uid: string) {
   socket.on('notification:updated', refreshNotifications);
   socket.on('notification:removed', refreshNotifications);
   socket.on('wallet:updated', onWallet);
-  socket.on('maintenance:update', onMaintenance);
   socket.on('agent:suspicious_warning', onSuspicious);
   socket.on('agent:suspicious_warning_cleared', onSuspicious);
   socket.on('server:restarting', onRestart);
@@ -56,7 +54,6 @@ export function startAppSocket(uid: string) {
     socket.off('notification:updated', refreshNotifications);
     socket.off('notification:removed', refreshNotifications);
     socket.off('wallet:updated', onWallet);
-    socket.off('maintenance:update', onMaintenance);
     socket.off('agent:suspicious_warning', onSuspicious);
     socket.off('agent:suspicious_warning_cleared', onSuspicious);
     socket.off('server:restarting', onRestart);

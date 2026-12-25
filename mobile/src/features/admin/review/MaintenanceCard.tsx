@@ -21,7 +21,7 @@ const KEEP: TimeChoice = { value: 'keep', label: 'Keep current', minutes: null }
 
 const future = (iso?: string | null) => Boolean(iso) && new Date(iso as string).getTime() > Date.now();
 
-/** Maintenance banner: on/off, plus the title and message every user sees while it is on. */
+/** Web-app maintenance banner: on/off, plus the title and message shown while it is on. Publishing also sends every user a high-priority in-app notification. */
 export function MaintenanceCard() {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: maintenanceKey, queryFn: getMaintenance });
@@ -74,20 +74,20 @@ export function MaintenanceCard() {
       setActive(next);
       return;
     }
-    if (await confirm('Turn maintenance off?', 'The banner is removed for every user.', 'Turn off')) await save(false);
+    if (await confirm('Turn maintenance off?', 'Removes the web banner.', 'Turn off')) await save(false);
   };
 
   const onPublish = async () => {
     setTried(true);
     if (titleError || messageError) return;
-    if (await confirm('Publish maintenance update?', 'Every user sees the banner and gets a high-priority notification.', 'Publish')) await save(true);
+    if (await confirm('Publish maintenance update?', 'The web app shows the banner. Every user also gets a high-priority in-app notification.', 'Publish')) await save(true);
   };
 
   return (
     <View style={{ backgroundColor: colors.card, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, paddingBottom: active ? 16 : 4, gap: 12 }}>
       <SettingRow
         title="Maintenance banner"
-        sub={query.isError ? 'Could not load the current state. Pull down to retry.' : serverActive ? 'On. Every user sees the maintenance banner.' : 'Shows a maintenance banner to every user.'}
+        sub={query.isError ? 'Could not load the current state. Pull down to retry.' : serverActive ? 'On. Web app shows the banner.' : 'Shows a banner in the web app.'}
         value={active}
         onChange={onToggle}
         disabled={!server || busy}
