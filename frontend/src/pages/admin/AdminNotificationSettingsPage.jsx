@@ -122,7 +122,7 @@ export default function AdminNotificationSettingsPage() {
       const out = await listAdminUsersLite();
       setAvailableUsers(out?.users || []);
     } catch (err) {
-      console.error('Failed to load users for targeted push', err);
+      console.error('Failed to load users for targeted notification', err);
     }
   }, []);
 
@@ -217,11 +217,11 @@ export default function AdminNotificationSettingsPage() {
         ...(targetedForm.expiresAt ? { expiresAt: new Date(targetedForm.expiresAt).toISOString() } : {}),
       };
       const out = await postAdminTargetedNotification(payload);
-      toast.success(`Targeted push sent to ${out.recipientCount || 0} users`);
+      toast.success(`Targeted notification sent to ${out.recipientCount || 0} users`);
       setTargetedForm({ userIds: [], title: '', body: '', priority: 'normal', expiresAt: '' });
       await loadHistory();
     } catch (err) {
-      toast.error(err.message || 'Failed to send targeted push');
+      toast.error(err.message || 'Failed to send targeted notification');
     } finally {
       setSubmitting(false);
     }
@@ -323,14 +323,14 @@ export default function AdminNotificationSettingsPage() {
     <>
       <AdminPageShell
         title="Notification Settings"
-        description="Send broadcasts, manage maintenance alerts, and edit or revoke past pushes."
+        description="Send broadcasts, manage maintenance alerts, and edit or revoke past notifications."
         icon={Bell}
         category={ADMIN_CATEGORIES.communications}
       >
         <motion.section className={`glass ${classes.sectionCard}`} variants={presets.child}>
           <h2 className={classes.cardTitle}>Send notifications</h2>
           <p className={classes.hint}>
-            Pushes sent before this page launched are not listed in history.
+            Notifications sent before this page launched are not listed in history.
           </p>
           <div className={classes.notificationGrid}>
             <form className={classes.notificationForm} onSubmit={handleSendBroadcast}>
@@ -371,7 +371,7 @@ export default function AdminNotificationSettingsPage() {
             </form>
 
             <form className={classes.notificationForm} onSubmit={handleSendTargeted}>
-              <h3 className={classes.subTitle}>Targeted push</h3>
+              <h3 className={classes.subTitle}>Targeted notification</h3>
               
               <div style={{ position: 'relative' }}>
                 <div 
@@ -448,7 +448,7 @@ export default function AdminNotificationSettingsPage() {
                 />
               </div>
               <button type="submit" className={classes.primaryBtn} disabled={submitting}>
-                Send targeted push
+                Send targeted notification
               </button>
             </form>
 
@@ -503,8 +503,8 @@ export default function AdminNotificationSettingsPage() {
         <motion.section className={`glass ${classes.sectionCard}`} variants={presets.child}>
           <div className={classes.toolbar}>
             <div>
-              <h2 className={classes.cardTitle}>Push history</h2>
-              <p className={classes.hint}>Edit or delete a push to update every user inbox.</p>
+              <h2 className={classes.cardTitle}>Notification history</h2>
+              <p className={classes.hint}>Edit or delete a notification to update every user inbox.</p>
             </div>
             <button
               type="button"
@@ -585,7 +585,7 @@ export default function AdminNotificationSettingsPage() {
                 }) : (
                   <tr>
                     <td colSpan={8}>
-                      <div className={classes.emptyPanel}>No admin pushes yet. Send a broadcast or publish maintenance above.</div>
+                      <div className={classes.emptyPanel}>No admin notifications yet. Send a broadcast or publish maintenance above.</div>
                     </td>
                   </tr>
                 )}
