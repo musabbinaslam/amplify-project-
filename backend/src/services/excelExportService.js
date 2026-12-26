@@ -97,7 +97,7 @@ function autoFitColumns(worksheet, minWidth = 12, maxWidth = 42) {
 // ── Data Fetching ──────────────────────────────────────────────────────────────
 const EXPORT_USER_FIELDS = [
   'displayName', 'name', 'firstName', 'lastName', 'email', 'phoneNumber', 'phone', 'onboarding.phone',
-  'role', 'agencyId', 'flagged', 'flagReason', 'paused', 'wallet.balance', 'createdAt', 'settings.mock',
+  'role', 'agencyId', 'flagged', 'flagReason', 'wallet.balance', 'createdAt', 'settings.mock',
 ];
 const EXPORT_CALL_FIELDS = [
   'createdAt', 'timestamp', 'campaign', 'campaignLabel', 'status', 'isBillable', 'callSid',
@@ -126,7 +126,6 @@ async function fetchExportUsers(db) {
       agencyId: d.agencyId || null,
       flagged: Boolean(d.flagged),
       flagReason: d.flagReason || null,
-      paused: Boolean(d.paused),
       walletBalance: typeof d.wallet?.balance === 'number' ? d.wallet.balance / 100 : 0,
       createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : d.createdAt || null,
       isMock: Boolean(d.settings?.mock),
@@ -888,6 +887,17 @@ async function generateExcelReport({
 
   // Sort agents roster by calls desc, then cost desc
   agentsRoster.sort((a, b) => b.calls - a.calls || b.totalCost - a.totalCost);
+
+  // Pause state lives in Redis (agent:paused:<uid>), not Firestore users.paused.
+  // Skip the Redis read for call/campaign-only exports so they gain no Redis dependency.
+  if (reportType !== 'calls' && reportType !== 'campaigns') {
+    const agentManager = require('./agentManager');
+    const pausedAgentsArr = await agentManager.getPausedAgents();
+    const pausedSet = new Set(pausedAgentsArr || []);
+    agentsRoster.forEach((row) => {
+      row.paused = pausedSet.has(row.uid);
+    });
+  }
 
   // Overall KPIs
   const totalCalls = callLogs.length;
