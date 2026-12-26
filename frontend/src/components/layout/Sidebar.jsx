@@ -210,32 +210,28 @@ const Sidebar = () => {
   const renderNavItem = (item) => (
     <NavLink
       key={item.path}
-      to={item.disabled || pendingDispositionCall ? '#' : item.path}
+      to={pendingDispositionCall ? '#' : item.path}
       end={item.end || false}
       isActive={() => matchesNavItem(item, location.pathname)}
       ref={(el) => {
         if (!el) return;
-        if (matchesNavItem(item, location.pathname) && !item.disabled) {
+        if (matchesNavItem(item, location.pathname)) {
           activeItemRef.current = el;
         }
       }}
       className={() =>
-        `${classes.navItem} ${isSidebarCollapsed ? classes.navItemCollapsed : ''} ${matchesNavItem(item, location.pathname) && !item.disabled ? classes.active : ''} ${item.disabled || pendingDispositionCall ? classes.disabled : ''} ${item.teaser ? classes.teaser : ''}`
+        `${classes.navItem} ${isSidebarCollapsed ? classes.navItemCollapsed : ''} ${matchesNavItem(item, location.pathname) ? classes.active : ''} ${pendingDispositionCall ? classes.disabled : ''}`
       }
       onClick={(e) => {
-        if (item.disabled) {
-          e.preventDefault();
-          return;
-        }
         if (pendingDispositionCall) {
           e.preventDefault();
           toast.error('Please submit the call disposition first.');
           return;
         }
       }}
-      aria-disabled={item.disabled || pendingDispositionCall ? 'true' : undefined}
-      title={pendingDispositionCall ? 'Disposition required before switching' : item.disabled ? 'Coming soon' : item.label}
-      tabIndex={item.disabled || pendingDispositionCall ? -1 : undefined}
+      aria-disabled={pendingDispositionCall ? 'true' : undefined}
+      title={pendingDispositionCall ? 'Disposition required before switching' : item.label}
+      tabIndex={pendingDispositionCall ? -1 : undefined}
     >
       <span className={`${classes.iconWrap} ${isSidebarCollapsed ? classes.iconWrapCollapsed : ''}`}>
         <item.icon size={20} className={classes.icon} />
@@ -251,11 +247,6 @@ const Sidebar = () => {
           {item.badgeKey === 'deskUnread' && deskUnread > 0 && (
             <span className={`${classes.badge} ${classes.unreadCount}`}>
               {deskUnread > 99 ? '99+' : deskUnread}
-            </span>
-          )}
-          {item.badge && (
-            <span className={`${classes.badge} ${item.badge === 'Beta' ? classes.beta : classes.comingSoon}`}>
-              {item.badge}
             </span>
           )}
         </>
