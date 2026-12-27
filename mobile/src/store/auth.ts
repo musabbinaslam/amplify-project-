@@ -174,7 +174,12 @@ export const useAuth = create<AuthState>((set, get) => ({
     });
     if (out?.fallbackClientReset) {
       const auth = await getFirebaseAuth();
-      await sendPasswordResetEmail(auth, email.trim()).catch(() => {});
+      try {
+        await sendPasswordResetEmail(auth, email.trim());
+      } catch (err) {
+        // Same confirmation whether or not the address has an account.
+        if ((err as { code?: string })?.code !== 'auth/user-not-found') throw err;
+      }
     }
   },
 
