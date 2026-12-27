@@ -61,9 +61,7 @@ const useSupportChatStore = create((set, get) => ({
   supportTyping: false,
   _typingTimeout: null,
   staffOnline: false,
-  staffCount: 0,
   viewingThread: false,
-  connected: false,
   loading: false,
   _socket: null,
   _getIdToken: null,
@@ -73,9 +71,8 @@ const useSupportChatStore = create((set, get) => ({
 
   setViewingThread: (v) => set({ viewingThread: Boolean(v) }),
 
-  /* ── Desk delegation helpers (backward compat for Sidebar/Topbar) ── */
+  /* ── Desk unread helper used by AppShell ── */
   syncDeskUnreadFromRows: (rows) => useSupportDeskStore.getState().syncUnreadFromRows(rows),
-  applyDeskInboxUpdate: (conversation) => useSupportDeskStore.getState().upsertRow(conversation),
 
   openPopup: () => {
     set({ popupOpen: true, popupMinimized: false, unreadForUser: 0 });
@@ -250,7 +247,7 @@ const useSupportChatStore = create((set, get) => ({
     useSupportDeskStore.getState().setSocket(socket);
 
     socket.on('connect', () => {
-      set({ connected: true, _socket: socket });
+      set({ _socket: socket });
       const convoId = get().conversation?.id || get()._joinedConversationId;
       if (convoId) {
         socket.emit('support:join', isStaffViewer
@@ -258,11 +255,9 @@ const useSupportChatStore = create((set, get) => ({
           : { conversationId: convoId, timeZone: browserTimeZone() });
       }
     });
-    socket.on('disconnect', () => set({ connected: false }));
     socket.on('support:presence', (payload = {}) => {
       set({
         staffOnline: Boolean(payload.online ?? (payload.staffOnline > 0)),
-        staffCount: Number(payload.staffOnline || 0),
       });
     });
 
@@ -488,7 +483,6 @@ const useSupportChatStore = create((set, get) => ({
     useSupportDeskStore.getState().setSocket(null);
     set({
       _socket: null,
-      connected: false,
       supportTyping: false,
     });
   },
@@ -496,10 +490,7 @@ const useSupportChatStore = create((set, get) => ({
 
 export default useSupportChatStore;
 
-// Re-export for backward compatibility
-export { isMyConversation as isCurrentCustomerConversation };
-
-/** @deprecated Use useSupportDeskStore instead */
+/** Unread helper used by AppShell for staff desk badges. */
 export function deskUnreadFromConversation(conversation) {
   if (!conversation?.id) return 0;
   const hasMessage = Boolean(conversation.lastMessagePreview) || Number(conversation.messageCount || 0) > 0;
