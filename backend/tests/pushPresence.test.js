@@ -98,6 +98,9 @@ function loadSockets(redis) {
     emitToAgent: async () => {},
   };
   const { setupCallSockets } = loadWithStubs(src('sockets/callSockets.js'), {
+    [src('config/firebaseAdmin.js')]: {
+      auth: () => ({ verifyIdToken: async () => ({ uid: 'unused' }) }),
+    },
     [src('config/redis.js')]: { redisClient: redis },
     [src('services/agentManager.js')]: agentManager,
     [src('services/walletService.js')]: { getBalance: async () => 100000 },
@@ -109,16 +112,18 @@ function loadSockets(redis) {
   });
   const io = new EventEmitter();
   io.emit = () => true; // broadcasts are not under test
+  io.use = () => io;
   const listeners = [];
   io.on = (event, cb) => { if (event === 'connection') listeners.push(cb); return io; };
   setupCallSockets(io);
 
   let n = 0;
-  const connect = () => {
+  const connect = (uid) => {
     const handlers = new Map();
     const sent = [];
     const socket = {
       id: `sock${++n}`,
+      uid,
       on: (event, cb) => handlers.set(event, cb),
       emit: (event, payload) => sent.push({ event, payload }),
     };
@@ -142,7 +147,7 @@ async function socketGoLive(client, agentId, sessionId, extra = {}) {
 
 test('web agent: socket disconnect still takes the agent offline (unchanged)', async () => {
   const { agentManager, connect } = loadSockets(createFakeRedis());
-  const web = connect();
+  const web = connect('webAgent');
   const confirmed = await socketGoLive(web, 'webAgent', 'webAgent:s1');
   assert.equal(confirmed.status, 'AVAILABLE');
   assert.equal(confirmed.pushPresenceExpiresAt, undefined);
@@ -154,7 +159,7 @@ test('web agent: socket disconnect still takes the agent offline (unchanged)', a
 
 test('mobile agent: stays live across a socket drop and can resume or go offline', async () => {
   const { agentManager, connect } = loadSockets(createFakeRedis());
-  const first = connect();
+  const first = connect('mob');
   const confirmed = await socketGoLive(first, 'mob', 'mob:s1', { client: 'mobile', presence: 'push' });
   assert.ok(confirmed.pushPresenceExpiresAt > Date.now());
 
@@ -163,13 +168,13 @@ test('mobile agent: stays live across a socket drop and can resume or go offline
   assert.equal(state?.status, 'AVAILABLE');
   assert.equal(state.client, 'mobile');
 
-  const wrong = connect();
+  const wrong = connect('mob');
   await wrong.fire('agent:resume', { agentId: 'mob', sessionId: 'mob:guess' });
   assert.deepEqual(wrong.last('agent:resume_failed'), { reason: 'not_live' });
   await wrong.fire('agent:go_offline', { agentId: 'mob', sessionId: 'mob:guess' });
   assert.ok(await agentManager.getAgentState('mob'), 'a wrong session must not take the agent offline');
 
-  const back = connect();
+  const back = connect('mob');
   await back.fire('agent:resume', { agentId: 'mob', sessionId: 'mob:s1' });
   const resumed = back.last('agent:resumed');
   assert.equal(resumed.sessionId, 'mob:s1');
@@ -179,19 +184,19 @@ test('mobile agent: stays live across a socket drop and can resume or go offline
   await back.fire('disconnect'); // locked again
   assert.ok(await agentManager.getAgentState('mob'));
 
-  const fresh = connect(); // app reopened, user taps Go offline before resume completes
+  const fresh = connect('mob'); // app reopened, user taps Go offline before resume completes
   await fresh.fire('agent:go_offline', { agentId: 'mob', sessionId: 'mob:s1' });
   assert.equal(await agentManager.getAgentState('mob'), null);
   assert.equal(await agentManager.getPushPresenceExpiry('mob'), null);
 
-  const late = connect();
+  const late = connect('mob');
   await late.fire('agent:resume', { agentId: 'mob', sessionId: 'mob:s1' });
   assert.deepEqual(late.last('agent:resume_failed'), { reason: 'not_live' });
 });
 
 test('mobile agent: explicit go offline on the live socket removes push presence', async () => {
   const { agentManager, connect } = loadSockets(createFakeRedis());
-  const client = connect();
+  const client = connect('mob');
   await socketGoLive(client, 'mob', 'mob:s1', { client: 'mobile', presence: 'push' });
   await client.fire('agent:go_offline', { sessionId: 'mob:s1' });
   assert.equal(await agentManager.getAgentState('mob'), null);
