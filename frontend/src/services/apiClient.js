@@ -51,7 +51,19 @@ export async function apiFetch(path, options = {}, getIdToken, _isRetry = false)
 
   const contentType = res.headers.get('content-type');
   const isJson = contentType && contentType.includes('application/json');
-  let data = isJson ? await res.json().catch(() => ({})) : null;
+  let data = null;
+  if (isJson) {
+    try {
+      data = await res.json();
+    } catch {
+      if (res.ok) {
+        const err = new Error('Invalid response from server');
+        err.status = res.status;
+        throw err;
+      }
+      data = {};
+    }
+  }
 
   if (!res.ok) {
     if (res.status === 401 && !_isRetry) {
@@ -72,6 +84,12 @@ export async function apiFetch(path, options = {}, getIdToken, _isRetry = false)
         ? data.error
         : res.statusText || 'Request failed';
     const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+
+  if (contentType && contentType.includes('text/html')) {
+    const err = new Error('Unexpected HTML response from API');
     err.status = res.status;
     throw err;
   }
