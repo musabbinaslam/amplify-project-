@@ -102,15 +102,26 @@ async function fetchLog(id: string, at?: string): Promise<CallLog> {
     if (hit) return hit;
   }
   let before: string | undefined;
+  let historyEnded = false;
   for (let page = 0; page < 4; page += 1) {
     const rows = await api<CallLog[]>('/api/voice/logs', { query: { limit: 500, before } });
     const hit = rows.find((row) => matches(row, id));
     if (hit) return hit;
-    if (rows.length < 500) break;
+    if (rows.length < 500) {
+      historyEnded = true;
+      break;
+    }
     before = occurredAt(rows[rows.length - 1]) || undefined;
-    if (!before) break;
+    if (!before) {
+      historyEnded = true;
+      break;
+    }
   }
-  throw new Error('This call is no longer in your history.');
+  throw new Error(
+    historyEnded
+      ? 'This call is no longer in your history.'
+      : "Couldn't find this call in your most recent 2,000 calls. Open it from the call list instead.",
+  );
 }
 
 export const useCallLog = (id: string, at?: string) =>
