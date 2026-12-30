@@ -7,7 +7,7 @@ const EXPAND_TRANSITION = { duration: 0.32, ease: EASE_SMOOTH };
 
 function statusClass(status) {
   if (status === 'pending_review' || status === 'processing') return classes.qaChipPending;
-  if (status === 'confirmed') return classes.qaChipConfirmed;
+  if (status === 'confirmed' || status === 'failed') return classes.qaChipConfirmed;
   if (status === 'dismissed') return classes.qaChipDismissed;
   return classes.qaChipClear;
 }
@@ -18,6 +18,7 @@ function statusLabel(status) {
   if (status === 'confirmed') return 'Confirmed';
   if (status === 'dismissed') return 'Dismissed';
   if (status === 'clear') return 'Clear';
+  if (status === 'failed') return 'Analysis failed';
   return status || '—';
 }
 
@@ -155,8 +156,9 @@ export default function AiFlagReviewCard({
   const qa = r?.qaAudioReview || {};
   const status = qa.status || r.status;
   const isPending = status === 'pending_review';
-  const isClear = status === 'clear';
-  const canReanalyze = isClear && typeof onReanalyze === 'function' && (r.recordingSid || r.recordingUrl);
+  const canReanalyze = (status === 'clear' || status === 'failed')
+    && typeof onReanalyze === 'function'
+    && (r.recordingSid || r.recordingUrl);
   const violations = Array.isArray(qa.violations) ? qa.violations : [];
   const generatedAt = qa.generatedAt || r.createdAt;
 

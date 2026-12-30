@@ -372,10 +372,12 @@ class CallLogService {
         if (!admin) {
             return { reviews: [], total: 0, hasMore: false, pageSize: 20, offset: 0 };
         }
-        const allowed = new Set(['pending_review', 'clear', 'confirmed', 'dismissed', 'processing']);
+        const allowed = new Set(['pending_review', 'clear', 'failed', 'confirmed', 'dismissed', 'processing']);
         const statuses = status === 'all'
-            ? ['pending_review', 'clear', 'confirmed', 'dismissed', 'processing']
-            : allowed.has(status) ? [status] : ['pending_review'];
+            ? ['pending_review', 'clear', 'failed', 'confirmed', 'dismissed', 'processing']
+            : status === 'clear'
+                ? ['clear', 'failed']
+                : allowed.has(status) ? [status] : ['pending_review'];
         // Fixed scan window so page 2+ sees the same sorted set as page 1.
         const scanCap = 300;
         const pageSize = Math.min(Math.max(Number(limit) || 20, 1), scanCap);
@@ -473,7 +475,7 @@ class CallLogService {
     }
 
     async getQaAudioPipelineStatus() {
-        const statuses = ['processing', 'pending_review', 'clear', 'confirmed', 'dismissed'];
+        const statuses = ['processing', 'pending_review', 'clear', 'confirmed', 'dismissed', 'failed'];
         const db = admin ? getDb() : null;
         const [counts, recentSnaps] = await Promise.all([
             Promise.all(statuses.map((s) => this.countQaAudioReviews(s))),
@@ -509,9 +511,9 @@ class CallLogService {
         const last = all[0] || null;
         const lastGemini = all.find((row) => row.qa.source === 'gemini_audio') || null;
         const qa = last?.qa || {};
-        const [processing, pending, clear, confirmed, dismissed] = counts;
+        const [processing, pending, clear, confirmed, dismissed, failed] = counts;
         return {
-            counts: { processing, pending, clear, confirmed, dismissed },
+            counts: { processing, pending, clear, confirmed, dismissed, failed },
             lastReview: last ? {
                 callLogId: last.callLogId,
                 agentId: last.agentId,

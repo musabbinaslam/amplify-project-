@@ -137,7 +137,7 @@ export default function QaReviewQueuePanel({
 
   const selectableReviews = reviews.filter((row) => {
     const status = row?.qaAudioReview?.status || row?.status;
-    return status === 'clear' && (row.recordingSid || row.recordingUrl);
+    return (status === 'clear' || status === 'failed') && (row.recordingSid || row.recordingUrl);
   });
   const selectionEnabled = Boolean(reanalyzeBatch) && statusFilter === 'clear';
   const selectedCount = selectedKeys.size;
@@ -610,8 +610,9 @@ export default function QaReviewQueuePanel({
               <div className={classes.contestList}>
                 {reviews.map((row) => {
                   const key = reviewKey(row);
+                  const rowStatus = row?.qaAudioReview?.status || row?.status;
                   const canSelect = selectionEnabled
-                    && (row?.qaAudioReview?.status || row?.status) === 'clear'
+                    && (rowStatus === 'clear' || rowStatus === 'failed')
                     && Boolean(row.recordingSid || row.recordingUrl);
                   return (
                     <AiFlagReviewCard
