@@ -2,6 +2,7 @@ const {
     generateQaAudioReview,
     classifyGeminiError,
     isAiFlagsGeminiEnabled,
+    skippedAudioReview,
 } = require('../services/qaInsightService');
 const callLogService = require('../services/callLogService');
 const qaComplianceRuleService = require('../services/qaComplianceRuleService');
@@ -109,19 +110,12 @@ async function runQaAudioReviewJob({ savedLog, agentId, FromState = null, force 
         const source = err.qaSource || kind || 'fallback';
         console.error(`[AI Flags] Audio job aborted for Call ${callId}:`, err.message);
         try {
-            await callLogService.attachQaAudioReview(agentId, callId, {
-                status: 'clear',
-                transcript: '',
-                summary: `Audio analysis failed: ${err.message}`,
-                violations: [],
-                model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-                source,
-                version: 'qa-audio-v1',
-            });
+            const review = skippedAudioReview(source, `Audio analysis failed: ${err.message}`);
+            await callLogService.attachQaAudioReview(agentId, callId, review);
         } catch (writeErr) {
             console.error(`[AI Flags] Failed to write audio fallback for Call ${callId}:`, writeErr.message);
         }
-        return { source, status: 'clear' };
+        return { source, status: 'failed' };
     }
 }
 

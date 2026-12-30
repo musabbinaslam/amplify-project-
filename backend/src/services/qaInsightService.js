@@ -96,9 +96,11 @@ function normalizeAudioReview(raw, { model, rules, source = 'gemini_audio' } = {
   };
 }
 
+const GEMINI_FAILURE_SOURCES = new Set(['billing', 'quota', 'fallback']);
+
 function skippedAudioReview(source, summary) {
   return {
-    status: 'clear',
+    status: GEMINI_FAILURE_SOURCES.has(source) ? 'failed' : 'clear',
     transcript: '',
     summary: summary || '',
     violations: [],
@@ -250,5 +252,6 @@ module.exports = {
   classifyGeminiError,
   QaRetryableError,
   isAiFlagsGeminiEnabled,
+  skippedAudioReview,
 };
 
