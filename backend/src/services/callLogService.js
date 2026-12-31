@@ -262,35 +262,30 @@ class CallLogService {
      */
     async getLogsByUser(uid, limit = 500, startDate = null, endDate = null, before = null) {
         if (!admin || !uid) return [];
-        try {
-            const db = getDb();
-            let query = db
-                .collection('users')
-                .doc(uid)
-                .collection('callLogs')
-                .orderBy('createdAt', 'desc');
+        const db = getDb();
+        let query = db
+            .collection('users')
+            .doc(uid)
+            .collection('callLogs')
+            .orderBy('createdAt', 'desc');
 
-            if (startDate) query = query.where('createdAt', '>=', startDate);
-            if (endDate) query = query.where('createdAt', '<=', endDate);
-            if (before) query = query.where('createdAt', '<', before);
+        if (startDate) query = query.where('createdAt', '>=', startDate);
+        if (endDate) query = query.where('createdAt', '<=', endDate);
+        if (before) query = query.where('createdAt', '<', before);
 
-            const snap = await query.limit(limit).get();
+        const snap = await query.limit(limit).get();
 
-            return snap.docs.map((doc) => {
-                const data = doc.data();
-                return {
-                    id: doc.id,
-                    ...data,
-                    // Convert Firestore Timestamp to ISO string if present
-                    createdAt: data.createdAt?.toDate?.()
-                        ? data.createdAt.toDate().toISOString()
-                        : data.createdAt,
-                };
-            });
-        } catch (err) {
-            console.error(`[Firestore] Failed to fetch call logs for user ${uid}:`, err.message);
-            return [];
-        }
+        return snap.docs.map((doc) => {
+            const data = doc.data();
+            return {
+                id: doc.id,
+                ...data,
+                // Convert Firestore Timestamp to ISO string if present
+                createdAt: data.createdAt?.toDate?.()
+                    ? data.createdAt.toDate().toISOString()
+                    : data.createdAt,
+            };
+        });
     }
 
     async claimQaAudioReview(uid, callLogId, { force = false } = {}) {
