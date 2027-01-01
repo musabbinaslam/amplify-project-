@@ -60,6 +60,8 @@
   --bg-primary: var(--surface);
   --bg-secondary: var(--surface-container-low);
   --bg-card: var(--surface-container);
+  --text-muted: var(--text-tertiary);
+  --bg-elevated: var(--surface-container-high);
 
   /* ── Transitions.dev Motion Tokens ── */
   /* Shared / Base Scale */
@@ -199,6 +201,8 @@
   --bg-primary: var(--surface);
   --bg-secondary: var(--surface-container-low);
   --bg-card: var(--surface-container);
+  --text-muted: var(--text-tertiary);
+  --bg-elevated: var(--surface-container-high);
 
   --shimmer-base: rgba(0, 0, 0, 0.5);
   --shimmer-highlight: #000000;
